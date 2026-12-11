@@ -35,9 +35,9 @@ CLASSIC_PAGE = """
 <div class="pagination">
   <div class="paginate-pages"><ul>
     <li class="paginate-page paginate-current"><span>1</span></li>
-    <li class="paginate-page"><a href="/keanude/watchlist/page/2/">2</a></li>
+    <li class="paginate-page"><a href="/filmfan/watchlist/page/2/">2</a></li>
   </ul></div>
-  <a class="next" href="/keanude/watchlist/page/2/">Older</a>
+  <a class="next" href="/filmfan/watchlist/page/2/">Older</a>
 </div>
 """
 
@@ -106,12 +106,12 @@ def _html(body):
 
 def test_fetch_watchlist_follows_pages_and_fills_years(tmp_path):
     session = make_site(
-        {"/keanude/watchlist/": CLASSIC_PAGE, "/keanude/watchlist/page/2/": REACT_PAGE},
+        {"/filmfan/watchlist/": CLASSIC_PAGE, "/filmfan/watchlist/page/2/": REACT_PAGE},
         {"/film/the-silence-of-the-lambs/": FILM_PAGE,
          "/film/se7en/": '<meta property="og:title" content="Se7en (1995)">'},
     )
     client = LetterboxdClient(session=session, film_cache_path=tmp_path / "films.json", delay=0)
-    films = client.fetch_watchlist("@keanude")
+    films = client.fetch_watchlist("@filmfan")
     assert [(f.name, f.year) for f in films] == [
         ("The Silence of the Lambs", 1991),
         ("Se7en", 1995),
@@ -119,15 +119,15 @@ def test_fetch_watchlist_follows_pages_and_fills_years(tmp_path):
         ("Caché", 2005),
     ]
     fetched = [url for _, url, _ in session.calls]
-    assert "https://letterboxd.com/keanude/watchlist/page/2/" in fetched
+    assert "https://letterboxd.com/filmfan/watchlist/page/2/" in fetched
     assert not any("page/3" in u for u in fetched)  # pagination ended at page 2
 
     # Second run: years come from the film cache, film pages aren't fetched again.
     session2 = make_site(
-        {"/keanude/watchlist/": CLASSIC_PAGE, "/keanude/watchlist/page/2/": REACT_PAGE}
+        {"/filmfan/watchlist/": CLASSIC_PAGE, "/filmfan/watchlist/page/2/": REACT_PAGE}
     )
     client2 = LetterboxdClient(session=session2, film_cache_path=tmp_path / "films.json", delay=0)
-    assert [f.year for f in client2.fetch_watchlist("keanude")] == [1991, 1995, 2008, 2005]
+    assert [f.year for f in client2.fetch_watchlist("filmfan")] == [1991, 1995, 2008, 2005]
     assert not any("/film/" in url for _, url, _ in session2.calls)
 
 
@@ -137,13 +137,13 @@ def test_fetch_watchlist_follows_pages_and_fills_years(tmp_path):
 def test_http_errors_are_explained(status, message):
     client = LetterboxdClient(session=make_site({}, status=status), delay=0)
     with pytest.raises(LetterboxdError, match=message):
-        client.fetch_watchlist("keanude")
+        client.fetch_watchlist("filmfan")
 
 
 def test_empty_or_private_watchlist():
-    client = LetterboxdClient(session=make_site({"/keanude/watchlist/": "<p>private</p>"}), delay=0)
+    client = LetterboxdClient(session=make_site({"/filmfan/watchlist/": "<p>private</p>"}), delay=0)
     with pytest.raises(LetterboxdError, match="private"):
-        client.fetch_watchlist("keanude")
+        client.fetch_watchlist("filmfan")
 
 
 def test_rejects_odd_usernames():
@@ -165,9 +165,9 @@ def test_merge_keeps_known_dates_and_uris():
 
 
 def test_sync_writes_letterboxd_format_csv(tmp_path):
-    session = make_site({"/keanude/watchlist/": REACT_PAGE})
+    session = make_site({"/filmfan/watchlist/": REACT_PAGE})
     path = tmp_path / "watchlist.csv"
-    sync_watchlist("keanude", path, client=LetterboxdClient(session=session, delay=0))
+    sync_watchlist("filmfan", path, client=LetterboxdClient(session=session, delay=0))
     entries = parse_watchlist(path)
     assert [(e.name, e.year) for e in entries] == [("Synecdoche, New York", 2008), ("Caché", 2005)]
     assert path.read_text().splitlines()[0] == "Date,Name,Year,Letterboxd URI"

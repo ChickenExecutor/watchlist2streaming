@@ -130,13 +130,13 @@ def test_sync_needs_tos_ack_and_runs_in_background(web, monkeypatch):
     monkeypatch.setattr(letterboxd, "sync_watchlist", fake_sync)
     session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
     url = base + "/api/profiles/anna"
-    session.put(url + "/settings", json={"letterboxd_user": "keanude"})
+    session.put(url + "/settings", json={"letterboxd_user": "filmfan"})
     assert session.post(url + "/sync").status_code == 400  # Terms of Use not acknowledged
 
     session.put(url + "/settings", json={"letterboxd_tos_ack": True})
     assert session.post(url + "/sync").json()["state"] in ("queued", "running", "idle")
     wait_idle(session, url)
-    assert calls == ["keanude"]
+    assert calls == ["filmfan"]
     view = session.get(url).json()
     assert len(view["films"]) == 7 and view["settings"]["last_sync"]
 
@@ -152,7 +152,7 @@ def test_failed_sync_keeps_old_watchlist(web, monkeypatch):
     url = base + "/api/profiles/anna"
     session.post(url + "/watchlist", data=SAMPLE_CSV.read_bytes())
     wait_idle(session, url)
-    session.put(url + "/settings", json={"letterboxd_user": "keanude", "letterboxd_tos_ack": True})
+    session.put(url + "/settings", json={"letterboxd_user": "filmfan", "letterboxd_tos_ack": True})
     session.post(url + "/sync")
     status = wait_idle(session, url)
     assert "403" in status["warning"]

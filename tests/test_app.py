@@ -75,18 +75,18 @@ def test_sync_from_letterboxd_writes_watchlist(app, tmp_path, monkeypatch):
     assert app.sidebar.button[0].disabled
     app.sidebar.checkbox(key="tos_ack").check().run()
     assert not app.sidebar.warning
-    app.sidebar.text_input[0].input("keanude")
+    app.sidebar.text_input[0].input("filmfan")
     app.sidebar.button[0].click().run()
     assert not app.exception
-    assert calls == ["keanude"]
+    assert calls == ["filmfan"]
     assert "Synced 7 films" in app.success[0].value
     assert {m.label: m.value for m in app.metric}["Films on watchlist"] == "7"
-    assert '"letterboxd_user": "keanude"' in (tmp_path / "settings.json").read_text()
+    assert '"letterboxd_user": "filmfan"' in (tmp_path / "settings.json").read_text()
 
 
 def test_failed_sync_falls_back_to_saved_csv(app, tmp_path, monkeypatch):
     shutil.copy(SAMPLE_CSV, tmp_path / "watchlist.csv")
-    (tmp_path / "settings.json").write_text('{"letterboxd_user": "keanude", "letterboxd_tos_ack": true}')
+    (tmp_path / "settings.json").write_text('{"letterboxd_user": "filmfan", "letterboxd_tos_ack": true}')
 
     def broken_sync(username, path):
         raise letterboxd.LetterboxdError("Letterboxd refused the request (HTTP 403).")
@@ -100,7 +100,7 @@ def test_failed_sync_falls_back_to_saved_csv(app, tmp_path, monkeypatch):
 
 def test_no_auto_sync_without_tos_ack(app, tmp_path, monkeypatch):
     shutil.copy(SAMPLE_CSV, tmp_path / "watchlist.csv")
-    (tmp_path / "settings.json").write_text('{"letterboxd_user": "keanude"}')
+    (tmp_path / "settings.json").write_text('{"letterboxd_user": "filmfan"}')
     monkeypatch.setattr(letterboxd, "sync_watchlist", lambda *a: pytest.fail("synced without consent"))
     app.run()
     assert not app.exception
