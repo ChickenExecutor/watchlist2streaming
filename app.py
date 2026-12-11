@@ -9,11 +9,12 @@ import hashlib
 import html
 import math
 import os
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import streamlit as st
 
-from watchlist2streaming import backends
+from watchlist2streaming import backends, letterboxd
 from watchlist2streaming.cache import AvailabilityCache
 from watchlist2streaming.filters import (
     SHOW_ALL,
@@ -36,6 +37,7 @@ DATA_DIR = Path(os.environ.get("W2S_DATA_DIR", Path(__file__).parent / "data"))
 WATCHLIST_PATH = DATA_DIR / "watchlist.csv"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 CACHE_PATH = DATA_DIR / "cache.json"
+AUTO_SYNC_AFTER = timedelta(hours=12)
 PAGE_SIZE = 24
 COLUMNS = 4
 
@@ -116,11 +118,56 @@ settings = load_settings()
 
 with st.sidebar:
     st.header("🎬 Watchlist")
-    upload = st.file_uploader(
-        "Letterboxd watchlist.csv",
-        type="csv",
-        help="Letterboxd → Settings → Data → Export your data, then use watchlist.csv from the zip.",
+    with st.form("letterboxd_sync", border=False):
+        username = st.text_input(
+            "Letterboxd username",
+            value=settings.letterboxd_user,
+            placeholder="e.g. keanude",
+            help="Your watchlist must be public. It is read from letterboxd.com/<username>/watchlist/.",
+        )
+        sync_clicked = st.form_submit_button("⬇️ Sync from Letterboxd")
+
+    last_sync = None
+    if settings.last_sync:
+        try:
+            last_sync = datetime.fromisoformat(settings.last_sync)
+        except ValueError:
+            pass
+    auto_sync = (
+        bool(settings.letterboxd_user)
+        and username.strip() == settings.letterboxd_user
+        and not st.session_state.get("auto_sync_tried")
+        and (last_sync is None or datetime.now() - last_sync > AUTO_SYNC_AFTER)
     )
+    if sync_clicked or auto_sync:
+        st.session_state.auto_sync_tried = True
+        if not username.strip():
+            st.error("Enter your Letterboxd username first.")
+        else:
+            with st.spinner("Reading your Letterboxd watchlist…"):
+                try:
+                    synced = letterboxd.sync_watchlist(username.strip(), WATCHLIST_PATH)
+                except letterboxd.LetterboxdError as exc:
+                    message = f"Sync failed: {exc}"
+                    if WATCHLIST_PATH.exists():
+                        message += " Showing your last saved watchlist."
+                    st.error(message) if sync_clicked else st.warning(message)
+                else:
+                    settings.letterboxd_user = username.strip().lstrip("@")
+                    settings.last_sync = datetime.now().isoformat(timespec="minutes")
+                    last_sync = datetime.fromisoformat(settings.last_sync)
+                    save_settings()
+                    st.success(f"Synced {len(synced)} films.")
+    if last_sync and settings.letterboxd_user:
+        st.caption(f"Last synced {last_sync:%d.%m.%Y %H:%M} from @{settings.letterboxd_user}")
+
+    with st.expander("…or upload watchlist.csv", expanded=not WATCHLIST_PATH.exists()):
+        upload = st.file_uploader(
+            "Letterboxd watchlist.csv",
+            type="csv",
+            help="Letterboxd → Settings → Data → Export your data, then use watchlist.csv from the zip. "
+            "Works for private watchlists too.",
+        )
     if upload is not None:
         raw = upload.getvalue()
         if st.session_state.get("uploaded_hash") != hashlib.sha1(raw).hexdigest():
@@ -155,7 +202,10 @@ with st.sidebar:
 st.title("Where can I watch my watchlist? 🇩🇪")
 
 if not WATCHLIST_PATH.exists():
-    st.info("Upload your Letterboxd **watchlist.csv** in the sidebar to get started.")
+    st.info(
+        "Enter your **Letterboxd username** and click *Sync*, or upload your "
+        "**watchlist.csv**, in the sidebar to get started."
+    )
     st.stop()
 
 try:
@@ -203,7 +253,7 @@ with st.sidebar:
         subscriptions = set(chosen)
 
     st.header("Filters")
-    query = st.text_input("🔎 Search film", placeholder="Title or year")
+    query = st.text_input("🔎 Search film", placeholder="Title or year", key="search")
     offer_types = st.multiselect(
         "Offer type",
         OFFER_TYPES,

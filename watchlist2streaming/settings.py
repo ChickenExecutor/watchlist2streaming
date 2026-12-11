@@ -11,6 +11,8 @@ from pathlib import Path
 class Settings:
     subscriptions: list[str] = field(default_factory=list)
     backend: str = "justwatch"
+    letterboxd_user: str = ""
+    last_sync: str = ""  # ISO timestamp of the last successful Letterboxd sync
 
     @classmethod
     def load(cls, path: str | Path) -> "Settings":

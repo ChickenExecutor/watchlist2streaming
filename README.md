@@ -1,8 +1,10 @@
 # watchlist2streaming 🎬🇩🇪
 
-Upload your **Letterboxd watchlist** and see, for every film, which services in
+Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every film, which services in
 **Germany** let you stream it with a subscription, watch it free, rent it or buy it.
 
+- **Watchlist sync from letterboxd.com**: enter your username and click *Sync*. The app re-syncs
+  by itself when the last sync is older than 12 hours. The CSV upload stays available as a fallback.
 - **Two data sources, switchable in the sidebar**
   - **JustWatch**: no key needed, shows **rent/buy prices** and **direct links** to each service.
     It uses JustWatch's unofficial API, so it can break without notice.
@@ -32,9 +34,24 @@ The app opens at http://localhost:8501.
 
 ### Get your watchlist from Letterboxd
 
-Go to Letterboxd **Settings → Data → Export your data**, unzip the download and upload
-`watchlist.csv` in the app's sidebar. The app keeps a copy in `data/watchlist.csv`, so you
-only need to upload it again after your watchlist changes. Git ignores the `data/` folder.
+**Option A: sync by username (public watchlists).** Type your Letterboxd username in the
+sidebar and click **Sync from Letterboxd**. The app reads `letterboxd.com/<username>/watchlist/`
+page by page and saves the result as `data/watchlist.csv`.
+
+- Films that were already in your saved watchlist keep their *date added*. Newly synced films
+  get the sync date, because the watchlist pages don't show when a film was added.
+- Films you removed on Letterboxd disappear at the next sync.
+- If a poster doesn't show the release year, the app fetches it once from the film's page and
+  caches it in `data/letterboxd_films.json`.
+- Letterboxd has no keyless API, so this reads the website itself. It stops working if your
+  watchlist is private, if Letterboxd changes its pages, or if it blocks automated requests.
+  In those cases the app shows an error and keeps using the last saved watchlist.
+
+**Option B: CSV export (fallback, works for private watchlists).** Go to Letterboxd
+**Settings → Data → Export your data**, unzip the download and upload `watchlist.csv` under
+*…or upload watchlist.csv* in the sidebar.
+
+Either way the watchlist is stored in `data/watchlist.csv`, and git ignores the `data/` folder.
 
 ### TMDB key (only for the TMDB source)
 
@@ -51,6 +68,7 @@ v3 *API Key* or the v4 *API Read Access Token* works. Provide it in one of three
 app.py                          Streamlit GUI
 watchlist2streaming/
   watchlist.py                  Letterboxd CSV parser
+  letterboxd.py                 sync a public watchlist from letterboxd.com
   models.py                     Offer / Availability data classes
   backends/justwatch.py         JustWatch GraphQL backend
   backends/tmdb.py              TMDB backend
