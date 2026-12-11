@@ -78,6 +78,36 @@ STRINGS: dict[str, dict[str, str]] = {
         "sort_added_asc": "Oldest added",
         "sort_title": "Title",
         "sort_year": "Release year",
+        # Letterboxd ratings
+        "lb_ratings": "⭐ Show Letterboxd ratings",
+        "lb_ratings_help": (
+            "Loads each film's average rating from letterboxd.com: one request per film, cached for "
+            "a week. Like syncing, this may violate Letterboxd's Terms of Use."
+        ),
+        "lb_ratings_need_ack": "Confirm the Letterboxd notice to load ratings.",
+        "loading_ratings": "Loading Letterboxd ratings… {done}/{total}",
+        "ratings_failed": "Some Letterboxd ratings could not be loaded ({error}). They are retried next time.",
+        "sort_rating": "Letterboxd rating",
+        "col_rating": "Rating",
+        "rating_title": "Average Letterboxd rating (out of 5)",
+        # swipe
+        "tab_swipe": "🃏 Swipe",
+        "swipe_intro": (
+            "Go through the films the current filters show, one at a time, and say yes to what you'd "
+            "watch. You get a list at the end. Nothing is saved."
+        ),
+        "swipe_hint": "Swipe right for yes, left for no, or use the buttons or arrow keys.",
+        "swipe_start": "Start ({count} films)",
+        "swipe_empty": "No films match the current filters.",
+        "swipe_yes": "✓ Yes",
+        "swipe_no": "✗ No",
+        "swipe_undo": "↶ Undo",
+        "swipe_progress": "{done} of {total}",
+        "swipe_finish": "Show my list",
+        "swipe_restart": "Start over",
+        "swipe_result": "You'd watch {count} film(s):",
+        "swipe_result_none": "You didn't say yes to any film this time.",
+        "swipe_copy": "List as text",
         # offer types
         "offer_flatrate": "Subscription",
         "offer_free": "Free",
@@ -92,6 +122,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "metric_shown": "Shown",
         "lookup_errors": "⚠️ {count} lookup(s) failed. Click Refresh to retry.",
         # tabs
+        "view": "View",
         "tab_films": "🎞️ Films",
         "tab_table": "📋 Table",
         "tab_services": "📺 Services",
@@ -254,6 +285,37 @@ STRINGS: dict[str, dict[str, str]] = {
         "sort_added_asc": "Zuerst hinzugefügt",
         "sort_title": "Titel",
         "sort_year": "Erscheinungsjahr",
+        # Letterboxd ratings
+        "lb_ratings": "⭐ Letterboxd-Bewertungen anzeigen",
+        "lb_ratings_help": (
+            "Lädt die Durchschnittsbewertung jedes Films von letterboxd.com: eine Anfrage pro Film, "
+            "eine Woche zwischengespeichert. Wie das Synchronisieren verstößt das möglicherweise gegen "
+            "die Nutzungsbedingungen von Letterboxd."
+        ),
+        "lb_ratings_need_ack": "Bestätige den Letterboxd-Hinweis, um Bewertungen zu laden.",
+        "loading_ratings": "Lade Letterboxd-Bewertungen… {done}/{total}",
+        "ratings_failed": "Einige Letterboxd-Bewertungen konnten nicht geladen werden ({error}). Sie werden beim nächsten Mal erneut versucht.",
+        "sort_rating": "Letterboxd-Bewertung",
+        "col_rating": "Bewertung",
+        "rating_title": "Durchschnittliche Letterboxd-Bewertung (von 5)",
+        # swipe
+        "tab_swipe": "🃏 Swipen",
+        "swipe_intro": (
+            "Geh die Filme, die die aktuellen Filter zeigen, einzeln durch und sag Ja zu denen, die du "
+            "schauen würdest. Am Ende bekommst du eine Liste. Nichts wird gespeichert."
+        ),
+        "swipe_hint": "Nach rechts wischen für Ja, nach links für Nein, oder die Knöpfe bzw. Pfeiltasten nutzen.",
+        "swipe_start": "Starten ({count} Filme)",
+        "swipe_empty": "Keine Filme passen zu den aktuellen Filtern.",
+        "swipe_yes": "✓ Ja",
+        "swipe_no": "✗ Nein",
+        "swipe_undo": "↶ Zurück",
+        "swipe_progress": "{done} von {total}",
+        "swipe_finish": "Meine Liste zeigen",
+        "swipe_restart": "Neu starten",
+        "swipe_result": "Du würdest {count} Film(e) schauen:",
+        "swipe_result_none": "Diesmal hast du zu keinem Film Ja gesagt.",
+        "swipe_copy": "Liste als Text",
         "offer_flatrate": "Im Abo",
         "offer_free": "Kostenlos",
         "offer_ads": "Kostenlos mit Werbung",
@@ -265,6 +327,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "metric_mine": "In meinen Abos",
         "metric_shown": "Angezeigt",
         "lookup_errors": "⚠️ {count} Abfrage(n) fehlgeschlagen. Zum Wiederholen auf Aktualisieren klicken.",
+        "view": "Ansicht",
         "tab_films": "🎞️ Filme",
         "tab_table": "📋 Tabelle",
         "tab_services": "📺 Dienste",

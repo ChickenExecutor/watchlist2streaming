@@ -15,6 +15,7 @@ from pathlib import Path
 import streamlit as st
 
 from watchlist2streaming import backends, letterboxd
+from watchlist2streaming import ratings as lb_ratings
 from watchlist2streaming.cache import AvailabilityCache
 from watchlist2streaming.filters import (
     SHOW_ALL,
@@ -25,6 +26,7 @@ from watchlist2streaming.filters import (
     all_providers,
     apply_filters,
     included_in_subscription,
+    matching_offers,
     provider_coverage,
 )
 from watchlist2streaming.grouping import group_availability, group_names, group_provider
@@ -32,6 +34,7 @@ from watchlist2streaming.i18n import LANGUAGES, translator
 from watchlist2streaming.models import OFFER_TYPES, Offer
 from watchlist2streaming.service import lookup_all
 from watchlist2streaming.settings import Settings
+from watchlist2streaming.swipe import SwipeDeck
 from watchlist2streaming.watchlist import WatchlistError, parse_watchlist
 
 COUNTRY = "DE"
@@ -39,6 +42,7 @@ DATA_DIR = Path(os.environ.get("W2S_DATA_DIR", Path(__file__).parent / "data"))
 WATCHLIST_PATH = DATA_DIR / "watchlist.csv"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 CACHE_PATH = DATA_DIR / "cache.json"
+RATINGS_PATH = DATA_DIR / "ratings.json"
 AUTO_SYNC_AFTER = timedelta(hours=12)
 PAGE_SIZES = (12, 24, 48, 96, 0)  # 0 = all films on one page
 COLUMNS = 4
@@ -55,6 +59,7 @@ st.markdown(
     .w2s-chip img { width:24px; height:24px; border-radius:6px; }
     .w2s-chip.w2s-mine { border-color:#2e9e5b; background:rgba(46,158,91,.12); }
     .w2s-type { font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; opacity:.7; margin-top:4px; }
+    .w2s-rating { color:#00b020; font-weight:600; white-space:nowrap; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -123,6 +128,13 @@ def offer_summary(offers: list[Offer], offer_type: str) -> str:
         for o in offers
         if o.type == offer_type
     )
+
+
+def rating_html(row: Row) -> str:
+    rating = ratings.get(row.entry.key)
+    if not rating or rating.value is None:
+        return ""
+    return f' <span class="w2s-rating" title="{html.escape(t("rating_title"))}">★ {rating.label()}</span>'
 
 
 def display_title(row: Row) -> str:
@@ -219,6 +231,19 @@ with st.sidebar:
             WATCHLIST_PATH.write_bytes(raw)
             st.session_state.uploaded_hash = hashlib.sha1(raw).hexdigest()
 
+    show_ratings = st.toggle(
+        t("lb_ratings"),
+        value=settings.show_ratings,
+        help=t("lb_ratings_help"),
+        disabled=not sync_enabled,
+        key="show_ratings",
+    )
+    if sync_enabled and show_ratings != settings.show_ratings:
+        settings.show_ratings = show_ratings
+        save_settings()
+    if not sync_enabled:
+        st.caption(t("lb_ratings_need_ack"))
+
     # ----------------------------------------------------------------- data source
     st.header(t("data_source"))
     backend_ids = list(backends.BACKEND_IDS)
@@ -275,6 +300,21 @@ if refresh or st.session_state.get("run_id") != run_id:
     bar.empty()
 
 results = st.session_state.results
+
+ratings: dict[str, lb_ratings.Rating] = {}
+if sync_enabled and settings.show_ratings:
+    if refresh or st.session_state.get("ratings_run") != watchlist_hash:
+        bar = st.progress(0.0)
+
+        def rating_progress(done: int, total: int) -> None:
+            bar.progress(done / max(total, 1), text=t("loading_ratings", done=done, total=total))
+
+        st.session_state.ratings, st.session_state.ratings_error = lb_ratings.fetch_ratings(
+            entries, lb_ratings.RatingCache(RATINGS_PATH), progress=rating_progress
+        )
+        st.session_state.ratings_run = watchlist_hash
+        bar.empty()
+    ratings = st.session_state.ratings
 
 # --------------------------------------------------------------------- sidebar: subscriptions
 with st.sidebar:
@@ -346,7 +386,7 @@ with st.sidebar:
     )
     sort = st.selectbox(
         t("sort_by"),
-        ["added_desc", "added_asc", "title", "year"],
+        ["added_desc", "added_asc", "title", "year", "rating"],
         format_func=lambda s: t(f"sort_{s}"),
         key="sort",
     )
@@ -372,6 +412,7 @@ sort_keys = {
     "added_asc": (_added, False),
     "title": (lambda r: display_title(r[0]).casefold(), False),
     "year": (lambda r: r[0].entry.year or 0, True),
+    "rating": (lambda r: getattr(ratings.get(r[0].entry.key), "value", None) or -1.0, True),
 }
 key_fn, reverse = sort_keys[sort]
 filtered.sort(key=key_fn, reverse=reverse)
@@ -387,15 +428,27 @@ m2.metric(t("metric_available"), any_offer)
 m3.metric(t("metric_mine"), streaming_free if subscriptions else "–")
 m4.metric(t("metric_shown"), len(filtered))
 
+if sync_enabled and settings.show_ratings and st.session_state.get("ratings_error"):
+    st.caption(t("ratings_failed", error=st.session_state.ratings_error))
+
 if errors:
     with st.expander(t("lookup_errors", count=len(errors))):
         for r in errors:
             st.write(f"**{r.entry.name}** ({r.entry.year}): {r.availability.error}")
 
-tab_cards, tab_table, tab_services = st.tabs([t("tab_films"), t("tab_table"), t("tab_services")])
+# A segmented control instead of st.tabs: it keeps the chosen view when a button
+# (e.g. in the swipe view) reruns the script, and only the chosen view is built.
+view = st.segmented_control(
+    t("view"),
+    ["films", "swipe", "table", "services"],
+    format_func=lambda v: t(f"tab_{v}"),
+    default="films",
+    key="view",
+    label_visibility="collapsed",
+) or "films"
 
 # --------------------------------------------------------------------- cards
-with tab_cards:
+if view == "films":
     if not filtered:
         st.info(t("no_matches"))
     else:
@@ -429,7 +482,10 @@ with tab_cards:
                     if a.poster:
                         st.image(a.poster, width="stretch")
                     title = display_title(row)
-                    st.markdown(f"**{html.escape(title)}** ({row.entry.year or '?'})")
+                    st.markdown(
+                        f"**{html.escape(title)}** ({row.entry.year or '?'}){rating_html(row)}",
+                        unsafe_allow_html=True,
+                    )
                     if title != row.entry.name:
                         st.caption(row.entry.name)
                     mine = included_in_subscription(row, subscriptions)
@@ -454,12 +510,104 @@ with tab_cards:
                     if links:
                         st.caption(" · ".join(links))
 
+# --------------------------------------------------------------------- swipe
+def offers_for(row: Row) -> list[Offer]:
+    """Offers that pass the current filters, or all of them if none do."""
+    return matching_offers(row, filters) or row.availability.offers
+
+
+def swipe_answer(yes: bool) -> None:
+    st.session_state.swipe_deck.answer(yes)
+
+
+def swipe_reset() -> None:
+    st.session_state.pop("swipe_deck", None)
+    st.session_state.pop("swipe_done", None)
+
+
+if view == "swipe":
+    deck: SwipeDeck | None = st.session_state.get("swipe_deck")
+    rows_by_key = {r.entry.key: r for r in rows}
+    if deck is not None:
+        # films that left the watchlist since the deck was dealt count as "no"
+        while deck.current is not None and deck.current not in rows_by_key:
+            deck.answer(False)
+
+    if deck is None:
+        st.caption(t("swipe_intro"))
+        if not filtered:
+            st.info(t("swipe_empty"))
+        elif st.button(t("swipe_start", count=len(filtered)), type="primary", key="swipe_start"):
+            st.session_state.swipe_deck = SwipeDeck.new([r.entry.key for r, _ in filtered])
+            st.rerun()
+    elif deck.finished or st.session_state.get("swipe_done"):
+        chosen_rows = [rows_by_key[k] for k in deck.yes if k in rows_by_key]
+        if chosen_rows:
+            st.subheader(t("swipe_result", count=len(chosen_rows)))
+            for row in chosen_rows:
+                with st.container(border=True):
+                    if row.availability.poster:
+                        poster_col, info_col = st.columns([1, 5])
+                        poster_col.image(row.availability.poster, width=80)
+                    else:
+                        info_col = st.container()
+                    info_col.markdown(
+                        f"**{html.escape(display_title(row))}** ({row.entry.year or '?'}){rating_html(row)}",
+                        unsafe_allow_html=True,
+                    )
+                    info_col.markdown(offers_html(offers_for(row), subscriptions), unsafe_allow_html=True)
+            with st.expander(t("swipe_copy")):
+                st.code(
+                    "\n".join(
+                        f"{display_title(r)} ({r.entry.year or '?'})"
+                        + (f" – {', '.join(sorted({o.provider for o in offers_for(r)}))}" if offers_for(r) else "")
+                        for r in chosen_rows
+                    ),
+                    language=None,
+                )
+        else:
+            st.info(t("swipe_result_none"))
+        st.button(t("swipe_restart"), on_click=swipe_reset, key="swipe_restart")
+    else:
+        row = rows_by_key[deck.current]
+        st.progress(
+            deck.position / len(deck.keys),
+            text=t("swipe_progress", done=deck.position + 1, total=len(deck.keys)),
+        )
+        _, middle, _ = st.columns([1, 2, 1])
+        with middle:
+            with st.container(border=True):
+                if row.availability.poster:
+                    st.image(row.availability.poster, width="stretch")
+                st.markdown(
+                    f"### {html.escape(display_title(row))} ({row.entry.year or '?'}){rating_html(row)}",
+                    unsafe_allow_html=True,
+                )
+                mine = included_in_subscription(row, subscriptions)
+                if mine:
+                    st.caption(t("included_in", services=", ".join(mine)))
+                st.markdown(offers_html(offers_for(row), subscriptions), unsafe_allow_html=True)
+            no_col, undo_col, yes_col = st.columns(3)
+            no_col.button(t("swipe_no"), on_click=swipe_answer, args=(False,), width="stretch", key="swipe_no")
+            undo_col.button(
+                t("swipe_undo"), on_click=deck.undo, disabled=not deck.answers, width="stretch", key="swipe_undo"
+            )
+            yes_col.button(
+                t("swipe_yes"), on_click=swipe_answer, args=(True,), type="primary", width="stretch", key="swipe_yes"
+            )
+            finish_col, restart_col = st.columns(2)
+            if finish_col.button(t("swipe_finish"), width="stretch", key="swipe_finish"):
+                st.session_state.swipe_done = True
+                st.rerun()
+            restart_col.button(t("swipe_restart"), on_click=swipe_reset, width="stretch", key="swipe_restart")
+
 # --------------------------------------------------------------------- table
-with tab_table:
+if view == "table":
     table = [
         {
             t("col_title"): display_title(row),
             t("col_year"): row.entry.year,
+            **({t("col_rating"): getattr(ratings.get(row.entry.key), "value", None)} if ratings else {}),
             t("col_added"): row.entry.added,
             **{offer_label(ot): offer_summary(offers, ot) for ot in OFFER_TYPES},
             "Letterboxd": row.entry.uri or None,
@@ -473,13 +621,14 @@ with tab_table:
         hide_index=True,
         column_config={
             t("col_year"): st.column_config.NumberColumn(format="%d"),
+            t("col_rating"): st.column_config.NumberColumn(format="★ %.1f"),
             "Letterboxd": st.column_config.LinkColumn(display_text=t("open")),
             t("col_details"): st.column_config.LinkColumn(display_text=t("open")),
         },
     )
 
 # --------------------------------------------------------------------- services overview
-with tab_services:
+if view == "services":
     st.caption(t("services_caption"))
     kind = st.radio(
         t("offer_type"),
