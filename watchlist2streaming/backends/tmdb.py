@@ -55,10 +55,11 @@ class TMDBBackend:
         attempts = [{"primary_release_year": year}] if year else []
         attempts.append({})  # fall back to a search without year
         for extra in attempts:
+            # Search in English: Letterboxd titles are English, which makes matching reliable.
             data = self._get(
                 "/search/movie",
                 query=title,
-                language=self.language,
+                language="en-US",
                 include_adult="false",
                 **extra,
             )
@@ -81,8 +82,14 @@ class TMDBBackend:
             return Availability.not_found()
         movie = best.payload
 
-        data = self._get(f"/movie/{movie['id']}/watch/providers")
-        region = (data.get("results") or {}).get(self.country) or {}
+        # One call for the title/poster in the chosen language and the watch providers.
+        details = self._get(
+            f"/movie/{movie['id']}",
+            language=self.language,
+            append_to_response="watch/providers",
+        )
+        providers = details.get("watch/providers") or {}
+        region = (providers.get("results") or {}).get(self.country) or {}
 
         offers: list[Offer] = []
         for offer_type in TMDB_TYPES:
@@ -96,10 +103,10 @@ class TMDBBackend:
                     )
                 )
 
-        poster = movie.get("poster_path")
+        poster = details.get("poster_path") or movie.get("poster_path")
         return Availability(
             found=True,
-            title=movie.get("title"),
+            title=details.get("title") or movie.get("title"),
             year=best.year,
             poster=f"{IMAGES}/w342{poster}" if poster else None,
             link=region.get("link") or f"https://www.themoviedb.org/movie/{movie['id']}",

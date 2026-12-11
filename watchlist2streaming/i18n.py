@@ -1,0 +1,249 @@
+"""User-interface texts in English and German."""
+
+from __future__ import annotations
+
+from typing import Callable
+
+LANGUAGES = {"en": "English", "de": "Deutsch"}
+DEFAULT_LANGUAGE = "en"
+
+STRINGS: dict[str, dict[str, str]] = {
+    "en": {
+        "page_title": "Where can I watch my watchlist? 🇩🇪",
+        "language": "🌐 Language",
+        # watchlist / sync
+        "watchlist": "🎬 Watchlist",
+        "lb_username": "Letterboxd username",
+        "lb_username_placeholder": "e.g. keanude",
+        "lb_username_help": "Your watchlist must be public. It is read from letterboxd.com/<username>/watchlist/.",
+        "sync_button": "⬇️ Sync from Letterboxd",
+        "tos_warning": (
+            "**Heads-up:** syncing reads your watchlist directly from the letterboxd.com website. "
+            "Letterboxd's Terms of Use may not allow automated access like this, so use it at your "
+            "own risk. The CSV export below is the officially supported way."
+        ),
+        "tos_ack": "I understand, enable syncing",
+        "tos_reminder": "⚠️ Syncing may violate Letterboxd's Terms of Use.",
+        "sync_need_username": "Enter your Letterboxd username first.",
+        "sync_running": "Reading your Letterboxd watchlist…",
+        "sync_failed": "Sync failed: {error}",
+        "sync_failed_fallback": " Showing your last saved watchlist.",
+        "sync_ok": "Synced {count} films.",
+        "last_sync": "Last synced {when} from @{user}",
+        "upload_expander": "…or upload watchlist.csv",
+        "upload_label": "Letterboxd watchlist.csv",
+        "upload_help": (
+            "Letterboxd → Settings → Data → Export your data, then use watchlist.csv from the zip. "
+            "Works for private watchlists too."
+        ),
+        "get_started": (
+            "Enter your **Letterboxd username** and click *Sync*, or upload your "
+            "**watchlist.csv**, in the sidebar to get started."
+        ),
+        # data source
+        "data_source": "Data source",
+        "availability_from": "Availability from",
+        "backend_justwatch": "JustWatch (prices & direct links, no key)",
+        "backend_tmdb": "TMDB (official API, needs free key)",
+        "tmdb_key": "TMDB API key or read access token",
+        "tmdb_key_help": "Free at themoviedb.org/settings/api. Set TMDB_API_KEY to skip this field.",
+        "tmdb_key_missing": "Enter a TMDB API key in the sidebar, or switch to the JustWatch source.",
+        "refresh": "🔄 Refresh availability",
+        "refresh_help": "Ignore the cache and look every film up again.",
+        "looking_up": "Looking up films… {done}/{total} ({name})",
+        # subscriptions & filters
+        "my_subscriptions": "My subscriptions",
+        "services_i_pay_for": "Services I pay for",
+        "services_i_pay_for_help": "Saved on this computer. Films included in them are marked green.",
+        "filters": "Filters",
+        "search": "🔎 Search film",
+        "search_placeholder": "Title or year",
+        "offer_type": "Offer type",
+        "services": "Services",
+        "any_service": "Any service",
+        "only_my_subscriptions": "Only my subscriptions",
+        "only_my_subscriptions_help": "Keep only offers from services in 'My subscriptions'.",
+        "show": "Show",
+        "show_matching": "Films with matching offers",
+        "show_all": "All films",
+        "show_none": "Films with no matching offer",
+        "sort_by": "Sort by",
+        "sort_added_desc": "Recently added",
+        "sort_added_asc": "Oldest added",
+        "sort_title": "Title",
+        "sort_year": "Release year",
+        # offer types
+        "offer_flatrate": "Subscription",
+        "offer_free": "Free",
+        "offer_ads": "Free with ads",
+        "offer_rent": "Rent",
+        "offer_buy": "Buy",
+        "offer_on": "{type} on {provider}",
+        # metrics
+        "metric_total": "Films on watchlist",
+        "metric_available": "Available somewhere",
+        "metric_mine": "In my subscriptions",
+        "metric_shown": "Shown",
+        "lookup_errors": "⚠️ {count} lookup(s) failed. Click Refresh to retry.",
+        # tabs
+        "tab_films": "🎞️ Films",
+        "tab_table": "📋 Table",
+        "tab_services": "📺 Services",
+        # cards
+        "no_matches": "No films match these filters.",
+        "per_page": "Films per page",
+        "all": "All",
+        "page_of": "Page (of {pages})",
+        "included_in": "✅ Included in {services}",
+        "lookup_failed": "⚠️ Lookup failed",
+        "not_found": "❔ Not found in the database",
+        "not_available": "Not available in Germany right now",
+        "hidden_offers": "+{count} offer(s) hidden by filters",
+        # table
+        "col_title": "Title",
+        "col_year": "Year",
+        "col_added": "Added",
+        "col_details": "Details",
+        "open": "open",
+        # services tab
+        "services_caption": (
+            "How many films of your whole watchlist each service has right now. "
+            "Useful for deciding which subscription to get."
+        ),
+        "no_offers_of_type": "No offers of this type.",
+        "col_service": "Service",
+        "col_films": "Films",
+        "col_mine": "Mine",
+        "footer": (
+            "Streaming data by JustWatch (directly, or via TMDB). Availability changes often; "
+            "results are cached for 24 hours."
+        ),
+        "date_format": "%Y-%m-%d %H:%M",
+    },
+    "de": {
+        "page_title": "Wo kann ich meine Watchlist schauen? 🇩🇪",
+        "language": "🌐 Sprache",
+        "watchlist": "🎬 Watchlist",
+        "lb_username": "Letterboxd-Benutzername",
+        "lb_username_placeholder": "z. B. keanude",
+        "lb_username_help": (
+            "Deine Watchlist muss öffentlich sein. Sie wird von "
+            "letterboxd.com/<benutzername>/watchlist/ gelesen."
+        ),
+        "sync_button": "⬇️ Von Letterboxd synchronisieren",
+        "tos_warning": (
+            "**Hinweis:** Beim Synchronisieren wird deine Watchlist direkt von der Website "
+            "letterboxd.com gelesen. Die Nutzungsbedingungen von Letterboxd erlauben solche "
+            "automatisierten Zugriffe möglicherweise nicht. Die Nutzung erfolgt auf eigenes Risiko. "
+            "Der CSV-Export unten ist der offiziell vorgesehene Weg."
+        ),
+        "tos_ack": "Verstanden, Synchronisieren aktivieren",
+        "tos_reminder": "⚠️ Synchronisieren verstößt möglicherweise gegen die Nutzungsbedingungen von Letterboxd.",
+        "sync_need_username": "Gib zuerst deinen Letterboxd-Benutzernamen ein.",
+        "sync_running": "Lese deine Letterboxd-Watchlist…",
+        "sync_failed": "Synchronisieren fehlgeschlagen: {error}",
+        "sync_failed_fallback": " Es wird deine zuletzt gespeicherte Watchlist angezeigt.",
+        "sync_ok": "{count} Filme synchronisiert.",
+        "last_sync": "Zuletzt synchronisiert am {when} von @{user}",
+        "upload_expander": "…oder watchlist.csv hochladen",
+        "upload_label": "Letterboxd watchlist.csv",
+        "upload_help": (
+            "Letterboxd → Settings → Data → Export your data, dann watchlist.csv aus der ZIP-Datei "
+            "verwenden. Funktioniert auch für private Watchlists."
+        ),
+        "get_started": (
+            "Gib in der Seitenleiste deinen **Letterboxd-Benutzernamen** ein und klicke auf "
+            "*Synchronisieren*, oder lade deine **watchlist.csv** hoch."
+        ),
+        "data_source": "Datenquelle",
+        "availability_from": "Verfügbarkeit von",
+        "backend_justwatch": "JustWatch (Preise & direkte Links, ohne Schlüssel)",
+        "backend_tmdb": "TMDB (offizielle API, kostenloser Schlüssel nötig)",
+        "tmdb_key": "TMDB-API-Schlüssel oder Read Access Token",
+        "tmdb_key_help": (
+            "Kostenlos unter themoviedb.org/settings/api. Mit der Umgebungsvariable "
+            "TMDB_API_KEY entfällt dieses Feld."
+        ),
+        "tmdb_key_missing": (
+            "Gib in der Seitenleiste einen TMDB-API-Schlüssel ein oder wechsle zur Quelle JustWatch."
+        ),
+        "refresh": "🔄 Verfügbarkeit aktualisieren",
+        "refresh_help": "Cache ignorieren und alle Filme neu abfragen.",
+        "looking_up": "Filme werden abgefragt… {done}/{total} ({name})",
+        "my_subscriptions": "Meine Abos",
+        "services_i_pay_for": "Dienste, die ich abonniert habe",
+        "services_i_pay_for_help": (
+            "Wird auf diesem Computer gespeichert. Filme, die darin enthalten sind, werden grün markiert."
+        ),
+        "filters": "Filter",
+        "search": "🔎 Film suchen",
+        "search_placeholder": "Titel oder Jahr",
+        "offer_type": "Angebotsart",
+        "services": "Dienste",
+        "any_service": "Alle Dienste",
+        "only_my_subscriptions": "Nur meine Abos",
+        "only_my_subscriptions_help": "Nur Angebote von Diensten aus „Meine Abos“ anzeigen.",
+        "show": "Anzeigen",
+        "show_matching": "Filme mit passenden Angeboten",
+        "show_all": "Alle Filme",
+        "show_none": "Filme ohne passendes Angebot",
+        "sort_by": "Sortieren nach",
+        "sort_added_desc": "Zuletzt hinzugefügt",
+        "sort_added_asc": "Zuerst hinzugefügt",
+        "sort_title": "Titel",
+        "sort_year": "Erscheinungsjahr",
+        "offer_flatrate": "Im Abo",
+        "offer_free": "Kostenlos",
+        "offer_ads": "Kostenlos mit Werbung",
+        "offer_rent": "Leihen",
+        "offer_buy": "Kaufen",
+        "offer_on": "{type} bei {provider}",
+        "metric_total": "Filme auf der Watchlist",
+        "metric_available": "Irgendwo verfügbar",
+        "metric_mine": "In meinen Abos",
+        "metric_shown": "Angezeigt",
+        "lookup_errors": "⚠️ {count} Abfrage(n) fehlgeschlagen. Zum Wiederholen auf Aktualisieren klicken.",
+        "tab_films": "🎞️ Filme",
+        "tab_table": "📋 Tabelle",
+        "tab_services": "📺 Dienste",
+        "no_matches": "Keine Filme passen zu diesen Filtern.",
+        "per_page": "Filme pro Seite",
+        "all": "Alle",
+        "page_of": "Seite (von {pages})",
+        "included_in": "✅ Enthalten in {services}",
+        "lookup_failed": "⚠️ Abfrage fehlgeschlagen",
+        "not_found": "❔ Nicht in der Datenbank gefunden",
+        "not_available": "Derzeit in Deutschland nicht verfügbar",
+        "hidden_offers": "+{count} Angebot(e) durch Filter ausgeblendet",
+        "col_title": "Titel",
+        "col_year": "Jahr",
+        "col_added": "Hinzugefügt",
+        "col_details": "Details",
+        "open": "öffnen",
+        "services_caption": (
+            "Wie viele Filme deiner gesamten Watchlist jeder Dienst gerade hat. "
+            "Hilft bei der Entscheidung, welches Abo sich lohnt."
+        ),
+        "no_offers_of_type": "Keine Angebote dieser Art.",
+        "col_service": "Dienst",
+        "col_films": "Filme",
+        "col_mine": "Meins",
+        "footer": (
+            "Streaming-Daten von JustWatch (direkt oder über TMDB). Die Verfügbarkeit ändert sich oft; "
+            "Ergebnisse werden 24 Stunden zwischengespeichert."
+        ),
+        "date_format": "%d.%m.%Y %H:%M",
+    },
+}
+
+
+def translator(language: str) -> Callable[..., str]:
+    """Return t(key, **values) for a language, falling back to English."""
+    table = STRINGS.get(language, STRINGS[DEFAULT_LANGUAGE])
+    fallback = STRINGS[DEFAULT_LANGUAGE]
+
+    def t(key: str, **values: object) -> str:
+        text = table.get(key) or fallback.get(key) or key
+        return text.format(**values) if values else text
+
+    return t

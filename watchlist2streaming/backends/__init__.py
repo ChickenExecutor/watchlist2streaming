@@ -4,17 +4,20 @@ from .base import Backend
 from .justwatch import JustWatchBackend
 from .tmdb import TMDBBackend
 
-BACKEND_LABELS = {
-    "justwatch": "JustWatch (prices & direct links, no key)",
-    "tmdb": "TMDB (official API, needs free key)",
-}
+BACKEND_IDS = ("justwatch", "tmdb")
 
-__all__ = ["Backend", "BACKEND_LABELS", "JustWatchBackend", "TMDBBackend", "make_backend"]
+__all__ = ["Backend", "BACKEND_IDS", "JustWatchBackend", "TMDBBackend", "make_backend"]
 
 
-def make_backend(backend_id: str, *, tmdb_key: str | None = None, country: str = "DE") -> Backend:
+TMDB_LANGUAGES = {"en": "en-US", "de": "de-DE"}
+
+
+def make_backend(
+    backend_id: str, *, tmdb_key: str | None = None, country: str = "DE", language: str = "en"
+) -> Backend:
+    """Build a backend. `language` (en/de) sets the language of titles and posters where supported."""
     if backend_id == "tmdb":
-        return TMDBBackend(tmdb_key or "", country=country)
+        return TMDBBackend(tmdb_key or "", country=country, language=TMDB_LANGUAGES.get(language, "en-US"))
     if backend_id == "justwatch":
         return JustWatchBackend(country=country)
     raise ValueError(f"Unknown backend: {backend_id}")

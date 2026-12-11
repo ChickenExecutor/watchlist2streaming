@@ -10,11 +10,13 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
     It uses JustWatch's unofficial API, so it can break without notice.
   - **TMDB**: the official API, needs a free key. Its watch-provider data also comes from JustWatch,
     but without prices or per-service links.
+- **English or German interface** (sidebar, top). In German, cards show the German film title,
+  with the Letterboxd title underneath.
 - **Search** by title or year.
 - **Filters**: offer type (subscription / free / free with ads / rent / buy), specific services,
   and **only my subscriptions**.
 - **My subscriptions** are saved locally, and films included in them are marked green.
-- **Three views**: poster cards, a sortable table, and a *Services* view that counts how many of
+- **Three views**: poster cards (12 / 24 / 48 / 96 / all per page), a sortable table, and a *Services* view that counts how many of
   your watchlist films each service carries (useful for picking a subscription).
 - Results are cached for 24 h in `data/cache.json`. Use **Refresh availability** to fetch them again.
 
@@ -34,8 +36,14 @@ The app opens at http://localhost:8501.
 
 ### Get your watchlist from Letterboxd
 
-**Option A: sync by username (public watchlists).** Type your Letterboxd username in the
-sidebar and click **Sync from Letterboxd**. The app reads `letterboxd.com/<username>/watchlist/`
+**Option A: sync by username (public watchlists).**
+
+> ⚠️ Syncing reads the letterboxd.com website automatically. Letterboxd's Terms of Use may not
+> allow this kind of automated access, so use it at your own risk. The CSV export (option B) is
+> the officially supported way. The app shows this warning and keeps syncing disabled, automatic
+> sync included, until you confirm it once.
+
+Type your Letterboxd username in the sidebar and click **Sync from Letterboxd**. The app reads `letterboxd.com/<username>/watchlist/`
 page by page and saves the result as `data/watchlist.csv`.
 
 - Films that were already in your saved watchlist keep their *date added*. Newly synced films
@@ -76,6 +84,7 @@ watchlist2streaming/
   service.py                    parallel, cached lookups
   cache.py, settings.py         local JSON storage
   filters.py                    search / filter logic used by the GUI
+  i18n.py                       English and German interface texts
 tests/                          pytest suite (no network needed)
 ```
 

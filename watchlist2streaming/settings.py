@@ -13,6 +13,9 @@ class Settings:
     backend: str = "justwatch"
     letterboxd_user: str = ""
     last_sync: str = ""  # ISO timestamp of the last successful Letterboxd sync
+    letterboxd_tos_ack: bool = False  # user acknowledged the Terms of Use warning for syncing
+    language: str = "en"
+    page_size: int = 24  # films per page in the card view; 0 = all
 
     @classmethod
     def load(cls, path: str | Path) -> "Settings":

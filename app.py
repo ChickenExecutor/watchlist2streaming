@@ -27,7 +27,8 @@ from watchlist2streaming.filters import (
     included_in_subscription,
     provider_coverage,
 )
-from watchlist2streaming.models import OFFER_LABELS, OFFER_TYPES, Offer
+from watchlist2streaming.i18n import LANGUAGES, translator
+from watchlist2streaming.models import OFFER_TYPES, Offer
 from watchlist2streaming.service import lookup_all
 from watchlist2streaming.settings import Settings
 from watchlist2streaming.watchlist import WatchlistError, parse_watchlist
@@ -38,7 +39,7 @@ WATCHLIST_PATH = DATA_DIR / "watchlist.csv"
 SETTINGS_PATH = DATA_DIR / "settings.json"
 CACHE_PATH = DATA_DIR / "cache.json"
 AUTO_SYNC_AFTER = timedelta(hours=12)
-PAGE_SIZE = 24
+PAGE_SIZES = (12, 24, 48, 96, 0)  # 0 = all films on one page
 COLUMNS = 4
 
 st.set_page_config(page_title="Watchlist → Streaming (DE)", page_icon="🎬", layout="wide")
@@ -79,17 +80,26 @@ def save_settings() -> None:
     st.session_state.settings.save(SETTINGS_PATH)
 
 
+def offer_label(offer_type: str) -> str:
+    return t(f"offer_{offer_type}")
+
+
 def chip(offer: Offer, mine: bool) -> str:
     logo = f'<img src="{html.escape(offer.logo)}" alt="">' if offer.logo else ""
     text = html.escape(offer.provider)
     if offer.price is not None:
         text += f" · {html.escape(offer.price_label())}"
     cls = "w2s-chip w2s-mine" if mine else "w2s-chip"
-    title = html.escape(f"{OFFER_LABELS[offer.type]} on {offer.provider}" + (f" ({offer.quality})" if offer.quality else ""))
+    tooltip = t("offer_on", type=offer_label(offer.type), provider=offer.provider)
+    if offer.quality:
+        tooltip += f" ({offer.quality})"
     inner = f"{logo}<span>{text}</span>"
     if offer.url:
-        return f'<a class="{cls}" href="{html.escape(offer.url)}" target="_blank" title="{title}">{inner}</a>'
-    return f'<span class="{cls}" title="{title}">{inner}</span>'
+        return (
+            f'<a class="{cls}" href="{html.escape(offer.url)}" target="_blank" '
+            f'title="{html.escape(tooltip)}">{inner}</a>'
+        )
+    return f'<span class="{cls}" title="{html.escape(tooltip)}">{inner}</span>'
 
 
 def offers_html(offers: list[Offer], subscriptions: set[str]) -> str:
@@ -100,7 +110,8 @@ def offers_html(offers: list[Offer], subscriptions: set[str]) -> str:
             continue
         chips = "".join(chip(o, offer_type == "flatrate" and o.provider in subscriptions) for o in group)
         parts.append(
-            f'<div class="w2s-type">{OFFER_LABELS[offer_type]}</div><div class="w2s-offers">{chips}</div>'
+            f'<div class="w2s-type">{html.escape(offer_label(offer_type))}</div>'
+            f'<div class="w2s-offers">{chips}</div>'
         )
     return "".join(parts)
 
@@ -113,19 +124,53 @@ def offer_summary(offers: list[Offer], offer_type: str) -> str:
     )
 
 
-# --------------------------------------------------------------------- sidebar: data
+def display_title(row: Row) -> str:
+    """Letterboxd's (English) title, or the localized title from the data source in German."""
+    if language != "en" and row.availability.found and row.availability.title:
+        return row.availability.title
+    return row.entry.name
+
+
+# --------------------------------------------------------------------- language
 settings = load_settings()
 
 with st.sidebar:
-    st.header("🎬 Watchlist")
+    language_ids = list(LANGUAGES)
+    language = st.selectbox(
+        "🌐 Language / Sprache",
+        language_ids,
+        index=language_ids.index(settings.language) if settings.language in language_ids else 0,
+        format_func=LANGUAGES.get,
+        key="language",
+    )
+    if language != settings.language:
+        settings.language = language
+        save_settings()
+
+t = translator(language)
+
+# --------------------------------------------------------------------- sidebar: watchlist
+with st.sidebar:
+    st.header(t("watchlist"))
+    if not settings.letterboxd_tos_ack:
+        st.warning(t("tos_warning"))
+        if st.checkbox(t("tos_ack"), key="tos_ack"):
+            settings.letterboxd_tos_ack = True
+            save_settings()
+            st.rerun()  # hide the warning right away
+    sync_enabled = settings.letterboxd_tos_ack
+
     with st.form("letterboxd_sync", border=False):
         username = st.text_input(
-            "Letterboxd username",
+            t("lb_username"),
             value=settings.letterboxd_user,
-            placeholder="e.g. keanude",
-            help="Your watchlist must be public. It is read from letterboxd.com/<username>/watchlist/.",
+            placeholder=t("lb_username_placeholder"),
+            help=t("lb_username_help"),
+            disabled=not sync_enabled,
         )
-        sync_clicked = st.form_submit_button("⬇️ Sync from Letterboxd")
+        sync_clicked = st.form_submit_button(t("sync_button"), disabled=not sync_enabled)
+    if sync_enabled:
+        st.caption(t("tos_reminder"))
 
     last_sync = None
     if settings.last_sync:
@@ -134,7 +179,8 @@ with st.sidebar:
         except ValueError:
             pass
     auto_sync = (
-        bool(settings.letterboxd_user)
+        sync_enabled
+        and bool(settings.letterboxd_user)
         and username.strip() == settings.letterboxd_user
         and not st.session_state.get("auto_sync_tried")
         and (last_sync is None or datetime.now() - last_sync > AUTO_SYNC_AFTER)
@@ -142,32 +188,29 @@ with st.sidebar:
     if sync_clicked or auto_sync:
         st.session_state.auto_sync_tried = True
         if not username.strip():
-            st.error("Enter your Letterboxd username first.")
+            st.error(t("sync_need_username"))
         else:
-            with st.spinner("Reading your Letterboxd watchlist…"):
+            with st.spinner(t("sync_running")):
                 try:
                     synced = letterboxd.sync_watchlist(username.strip(), WATCHLIST_PATH)
                 except letterboxd.LetterboxdError as exc:
-                    message = f"Sync failed: {exc}"
+                    message = t("sync_failed", error=exc)
                     if WATCHLIST_PATH.exists():
-                        message += " Showing your last saved watchlist."
+                        message += t("sync_failed_fallback")
                     st.error(message) if sync_clicked else st.warning(message)
                 else:
                     settings.letterboxd_user = username.strip().lstrip("@")
                     settings.last_sync = datetime.now().isoformat(timespec="minutes")
                     last_sync = datetime.fromisoformat(settings.last_sync)
                     save_settings()
-                    st.success(f"Synced {len(synced)} films.")
+                    st.success(t("sync_ok", count=len(synced)))
     if last_sync and settings.letterboxd_user:
-        st.caption(f"Last synced {last_sync:%d.%m.%Y %H:%M} from @{settings.letterboxd_user}")
-
-    with st.expander("…or upload watchlist.csv", expanded=not WATCHLIST_PATH.exists()):
-        upload = st.file_uploader(
-            "Letterboxd watchlist.csv",
-            type="csv",
-            help="Letterboxd → Settings → Data → Export your data, then use watchlist.csv from the zip. "
-            "Works for private watchlists too.",
+        st.caption(
+            t("last_sync", when=last_sync.strftime(t("date_format")), user=settings.letterboxd_user)
         )
+
+    with st.expander(t("upload_expander"), expanded=not WATCHLIST_PATH.exists()):
+        upload = st.file_uploader(t("upload_label"), type="csv", help=t("upload_help"), key="upload")
     if upload is not None:
         raw = upload.getvalue()
         if st.session_state.get("uploaded_hash") != hashlib.sha1(raw).hexdigest():
@@ -175,13 +218,15 @@ with st.sidebar:
             WATCHLIST_PATH.write_bytes(raw)
             st.session_state.uploaded_hash = hashlib.sha1(raw).hexdigest()
 
-    st.header("Data source")
-    backend_ids = list(backends.BACKEND_LABELS)
+    # ----------------------------------------------------------------- data source
+    st.header(t("data_source"))
+    backend_ids = list(backends.BACKEND_IDS)
     backend_id = st.radio(
-        "Availability from",
+        t("availability_from"),
         backend_ids,
         index=backend_ids.index(settings.backend) if settings.backend in backend_ids else 0,
-        format_func=backends.BACKEND_LABELS.get,
+        format_func=lambda b: t(f"backend_{b}"),
+        key="backend",
     )
     if backend_id != settings.backend:
         settings.backend = backend_id
@@ -192,20 +237,15 @@ with st.sidebar:
         tmdb_key = secret("TMDB_API_KEY")
         if not tmdb_key:
             tmdb_key = st.text_input(
-                "TMDB API key or read access token",
-                type="password",
-                help="Free at themoviedb.org/settings/api. Set TMDB_API_KEY to skip this field.",
+                t("tmdb_key"), type="password", help=t("tmdb_key_help"), key="tmdb_key"
             )
-    refresh = st.button("🔄 Refresh availability", help="Ignore the cache and look every film up again.")
+    refresh = st.button(t("refresh"), help=t("refresh_help"))
 
 # --------------------------------------------------------------------- load watchlist
-st.title("Where can I watch my watchlist? 🇩🇪")
+st.title(t("page_title"))
 
 if not WATCHLIST_PATH.exists():
-    st.info(
-        "Enter your **Letterboxd username** and click *Sync*, or upload your "
-        "**watchlist.csv**, in the sidebar to get started."
-    )
+    st.info(t("get_started"))
     st.stop()
 
 try:
@@ -215,19 +255,19 @@ except WatchlistError as exc:
     st.stop()
 
 if backend_id == "tmdb" and not tmdb_key:
-    st.warning("Enter a TMDB API key in the sidebar, or switch to the JustWatch source.")
+    st.warning(t("tmdb_key_missing"))
     st.stop()
 
 # --------------------------------------------------------------------- lookups
 watchlist_hash = hashlib.sha1(WATCHLIST_PATH.read_bytes()).hexdigest()
-run_id = (backend_id, watchlist_hash)
+backend = backends.make_backend(backend_id, tmdb_key=tmdb_key, country=COUNTRY, language=language)
+run_id = (backend_id, getattr(backend, "language", ""), watchlist_hash)
 if refresh or st.session_state.get("run_id") != run_id:
-    backend = backends.make_backend(backend_id, tmdb_key=tmdb_key, country=COUNTRY)
     cache = AvailabilityCache(CACHE_PATH)
-    bar = st.progress(0.0, text="Looking up films…")
+    bar = st.progress(0.0)
 
     def progress(done: int, total: int, entry) -> None:
-        bar.progress(done / max(total, 1), text=f"Looking up films… {done}/{total} ({entry.name})")
+        bar.progress(done / max(total, 1), text=t("looking_up", done=done, total=total, name=entry.name))
 
     st.session_state.results = lookup_all(entries, backend, cache, refresh=refresh, progress=progress)
     st.session_state.run_id = run_id
@@ -240,44 +280,48 @@ subscriptions = set(settings.subscriptions)
 
 # --------------------------------------------------------------------- sidebar: filters
 with st.sidebar:
-    st.header("My subscriptions")
+    st.header(t("my_subscriptions"))
     chosen = st.multiselect(
-        "Services I pay for",
+        t("services_i_pay_for"),
         options=sorted(set(providers) | subscriptions, key=str.casefold),
         default=sorted(subscriptions, key=str.casefold),
-        help="Saved on this computer. Films included in them are marked green.",
+        help=t("services_i_pay_for_help"),
+        key="subscriptions",
     )
     if set(chosen) != subscriptions:
         settings.subscriptions = sorted(chosen, key=str.casefold)
         save_settings()
         subscriptions = set(chosen)
 
-    st.header("Filters")
-    query = st.text_input("🔎 Search film", placeholder="Title or year", key="search")
+    st.header(t("filters"))
+    query = st.text_input(t("search"), placeholder=t("search_placeholder"), key="search")
     offer_types = st.multiselect(
-        "Offer type",
+        t("offer_type"),
         OFFER_TYPES,
         default=list(OFFER_TYPES),
-        format_func=OFFER_LABELS.get,
+        format_func=offer_label,
+        key="offer_types",
     )
-    provider_filter = st.multiselect("Services", providers, placeholder="Any service")
+    provider_filter = st.multiselect(
+        t("services"), providers, placeholder=t("any_service"), key="provider_filter"
+    )
     subscriptions_only = st.toggle(
-        "Only my subscriptions",
-        help="Keep only offers from services in 'My subscriptions'.",
+        t("only_my_subscriptions"),
+        help=t("only_my_subscriptions_help"),
         disabled=not subscriptions,
+        key="subscriptions_only",
     )
     show = st.radio(
-        "Show",
+        t("show"),
         [SHOW_MATCHING, SHOW_ALL, SHOW_NONE],
-        format_func={
-            SHOW_MATCHING: "Films with matching offers",
-            SHOW_ALL: "All films",
-            SHOW_NONE: "Films with no matching offer",
-        }.get,
+        format_func=lambda s: t(f"show_{s}"),
+        key="show",
     )
     sort = st.selectbox(
-        "Sort by",
-        ["Recently added", "Oldest added", "Title", "Release year"],
+        t("sort_by"),
+        ["added_desc", "added_asc", "title", "year"],
+        format_func=lambda s: t(f"sort_{s}"),
+        key="sort",
     )
 
 filters = Filters(
@@ -290,11 +334,17 @@ filters = Filters(
 )
 filtered = apply_filters(rows, filters)
 
+
+def _added(item) -> int:
+    added = item[0].entry.added
+    return added.toordinal() if added else 0
+
+
 sort_keys = {
-    "Recently added": (lambda r: (r[0].entry.added.toordinal() if r[0].entry.added else 0), True),
-    "Oldest added": (lambda r: (r[0].entry.added.toordinal() if r[0].entry.added else 0), False),
-    "Title": (lambda r: r[0].entry.name.casefold(), False),
-    "Release year": (lambda r: r[0].entry.year or 0, True),
+    "added_desc": (_added, True),
+    "added_asc": (_added, False),
+    "title": (lambda r: display_title(r[0]).casefold(), False),
+    "year": (lambda r: r[0].entry.year or 0, True),
 }
 key_fn, reverse = sort_keys[sort]
 filtered.sort(key=key_fn, reverse=reverse)
@@ -305,28 +355,45 @@ any_offer = sum(1 for r in rows if r.availability.offers)
 errors = [r for r in rows if r.availability.error]
 
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("Films on watchlist", len(entries))
-m2.metric("Available somewhere", any_offer)
-m3.metric("In my subscriptions", streaming_free if subscriptions else "–")
-m4.metric("Shown", len(filtered))
+m1.metric(t("metric_total"), len(entries))
+m2.metric(t("metric_available"), any_offer)
+m3.metric(t("metric_mine"), streaming_free if subscriptions else "–")
+m4.metric(t("metric_shown"), len(filtered))
 
 if errors:
-    with st.expander(f"⚠️ {len(errors)} lookup(s) failed — click Refresh to retry"):
+    with st.expander(t("lookup_errors", count=len(errors))):
         for r in errors:
             st.write(f"**{r.entry.name}** ({r.entry.year}): {r.availability.error}")
 
-tab_cards, tab_table, tab_services = st.tabs(["🎞️ Films", "📋 Table", "📺 Services"])
+tab_cards, tab_table, tab_services = st.tabs([t("tab_films"), t("tab_table"), t("tab_services")])
 
 # --------------------------------------------------------------------- cards
 with tab_cards:
     if not filtered:
-        st.info("No films match these filters.")
+        st.info(t("no_matches"))
     else:
-        pages = math.ceil(len(filtered) / PAGE_SIZE)
+        size_col, page_col, _ = st.columns([1, 1, 3])
+        page_size = size_col.selectbox(
+            t("per_page"),
+            PAGE_SIZES,
+            index=PAGE_SIZES.index(settings.page_size) if settings.page_size in PAGE_SIZES else 1,
+            format_func=lambda n: t("all") if n == 0 else str(n),
+            key="page_size",
+        )
+        if page_size != settings.page_size:
+            settings.page_size = page_size
+            save_settings()
+
+        size = page_size or len(filtered)
+        pages = math.ceil(len(filtered) / size)
         page = 1
         if pages > 1:
-            page = st.columns([1, 4])[0].number_input(f"Page (of {pages})", 1, pages, 1)
-        chunk = filtered[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]
+            if st.session_state.get("page", 1) > pages:  # fewer pages after a filter change
+                st.session_state.page = 1
+            page = page_col.number_input(
+                t("page_of", pages=pages), min_value=1, max_value=pages, key="page"
+            )
+        chunk = filtered[(page - 1) * size : page * size]
         for start in range(0, len(chunk), COLUMNS):
             cols = st.columns(COLUMNS)
             for col, (row, offers) in zip(cols, chunk[start : start + COLUMNS]):
@@ -334,21 +401,24 @@ with tab_cards:
                 with col.container(border=True):
                     if a.poster:
                         st.image(a.poster, width="stretch")
-                    st.markdown(f"**{html.escape(row.entry.name)}** ({row.entry.year or '?'})")
+                    title = display_title(row)
+                    st.markdown(f"**{html.escape(title)}** ({row.entry.year or '?'})")
+                    if title != row.entry.name:
+                        st.caption(row.entry.name)
                     mine = included_in_subscription(row, subscriptions)
                     if mine:
-                        st.caption(f"✅ Included in {', '.join(mine)}")
+                        st.caption(t("included_in", services=", ".join(mine)))
                     if a.error:
-                        st.caption("⚠️ Lookup failed")
+                        st.caption(t("lookup_failed"))
                     elif not a.found:
-                        st.caption("❔ Not found in the database")
+                        st.caption(t("not_found"))
                     elif not a.offers:
-                        st.caption("Not available in Germany right now")
+                        st.caption(t("not_available"))
                     if offers:
                         st.markdown(offers_html(offers, subscriptions), unsafe_allow_html=True)
                     hidden = len(a.offers) - len(offers)
                     if hidden > 0:
-                        st.caption(f"+{hidden} offer(s) hidden by filters")
+                        st.caption(t("hidden_offers", count=hidden))
                     links = []
                     if row.entry.uri:
                         links.append(f"[Letterboxd]({row.entry.uri})")
@@ -361,12 +431,12 @@ with tab_cards:
 with tab_table:
     table = [
         {
-            "Title": row.entry.name,
-            "Year": row.entry.year,
-            "Added": row.entry.added,
-            **{OFFER_LABELS[t]: offer_summary(offers, t) for t in OFFER_TYPES},
+            t("col_title"): display_title(row),
+            t("col_year"): row.entry.year,
+            t("col_added"): row.entry.added,
+            **{offer_label(ot): offer_summary(offers, ot) for ot in OFFER_TYPES},
             "Letterboxd": row.entry.uri or None,
-            "Details": row.availability.link,
+            t("col_details"): row.availability.link,
         }
         for row, offers in filtered
     ]
@@ -375,44 +445,42 @@ with tab_table:
         width="stretch",
         hide_index=True,
         column_config={
-            "Year": st.column_config.NumberColumn(format="%d"),
-            "Letterboxd": st.column_config.LinkColumn(display_text="open"),
-            "Details": st.column_config.LinkColumn(display_text="open"),
+            t("col_year"): st.column_config.NumberColumn(format="%d"),
+            "Letterboxd": st.column_config.LinkColumn(display_text=t("open")),
+            t("col_details"): st.column_config.LinkColumn(display_text=t("open")),
         },
     )
 
 # --------------------------------------------------------------------- services overview
 with tab_services:
-    st.caption(
-        "How many films of your whole watchlist each service has right now — "
-        "useful for deciding which subscription to get."
-    )
+    st.caption(t("services_caption"))
     kind = st.radio(
-        "Offer type",
+        t("offer_type"),
         list(OFFER_TYPES),
-        format_func=OFFER_LABELS.get,
+        format_func=offer_label,
         horizontal=True,
         key="coverage_type",
     )
     coverage = provider_coverage(rows, kind)
     if not coverage:
-        st.info("No offers of this type.")
+        st.info(t("no_offers_of_type"))
     else:
         st.dataframe(
             [
-                {"Service": name, "Films": count, "Mine": "✅" if name in subscriptions else ""}
+                {
+                    t("col_service"): name,
+                    t("col_films"): count,
+                    t("col_mine"): "✅" if name in subscriptions else "",
+                }
                 for name, count in coverage
             ],
             width="stretch",
             hide_index=True,
             column_config={
-                "Films": st.column_config.ProgressColumn(
+                t("col_films"): st.column_config.ProgressColumn(
                     min_value=0, max_value=len(entries), format="%d"
                 ),
             },
         )
 
-st.caption(
-    "Streaming data by JustWatch (directly, or via TMDB). Availability changes often; "
-    "results are cached for 24 hours."
-)
+st.caption(t("footer"))

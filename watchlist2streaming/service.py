@@ -14,7 +14,8 @@ ProgressCallback = Callable[[int, int, WatchlistEntry], None]
 
 def cache_key(backend: Backend, entry: WatchlistEntry) -> str:
     country = getattr(backend, "country", "")
-    return f"{backend.id}:{country}:{entry.key}"
+    language = getattr(backend, "language", "")
+    return f"{backend.id}:{country}:{language}:{entry.key}"
 
 
 def lookup_all(

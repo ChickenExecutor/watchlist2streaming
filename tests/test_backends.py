@@ -57,8 +57,12 @@ TMDB_PROVIDERS = {
 def tmdb_handler(method, url, kwargs):
     if url.endswith("/search/movie"):
         return FakeResponse(TMDB_SEARCH)
-    if url.endswith("/movie/274/watch/providers"):
-        return FakeResponse(TMDB_PROVIDERS)
+    if url.endswith("/movie/274"):
+        lang = kwargs["params"]["language"]
+        title = "Das Schweigen der Lämmer" if lang == "de-DE" else "The Silence of the Lambs"
+        return FakeResponse(
+            {"id": 274, "title": title, "poster_path": f"/{lang}.jpg", "watch/providers": TMDB_PROVIDERS}
+        )
     return FakeResponse({}, 404)
 
 
@@ -67,7 +71,7 @@ def test_tmdb_lookup_returns_german_offers():
     result = TMDBBackend("abc123", session=session).lookup("The Silence of the Lambs", 1991)
 
     assert result.found and result.title == "The Silence of the Lambs"
-    assert result.poster == "https://image.tmdb.org/t/p/w342/poster.jpg"
+    assert result.poster == "https://image.tmdb.org/t/p/w342/en-US.jpg"
     assert [(o.provider, o.type) for o in result.offers] == [
         ("Netflix", "flatrate"),
         ("Amazon Video", "rent"),
@@ -78,6 +82,14 @@ def test_tmdb_lookup_returns_german_offers():
     # v3 keys go in the query string
     assert session.calls[0][2]["params"]["api_key"] == "abc123"
     assert session.calls[0][2]["params"]["primary_release_year"] == 1991
+
+
+def test_tmdb_german_titles_but_english_search():
+    session = FakeSession(tmdb_handler)
+    result = TMDBBackend("k", language="de-DE", session=session).lookup("The Silence of the Lambs", 1991)
+    assert result.title == "Das Schweigen der Lämmer"
+    assert session.calls[0][2]["params"]["language"] == "en-US"  # search
+    assert session.calls[1][2]["params"]["append_to_response"] == "watch/providers"
 
 
 def test_tmdb_v4_token_uses_bearer_header():
