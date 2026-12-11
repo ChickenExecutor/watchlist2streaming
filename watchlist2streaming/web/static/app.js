@@ -20,6 +20,8 @@ const state = {
   tab: "films",
   pollTimer: null,
   swipe: null, // { keys, answers, done } while swiping; kept for this browser tab only
+  night: null, // movie night: { code, view, films, seen, results } while taking part
+  nightTimer: null,
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -152,6 +154,7 @@ function renderLogin() {
 
 function renderProfileChooser() {
   stopPolling();
+  stopNight();
   state.profile = null;
   const name = h("input", { type: "text", placeholder: t("new_profile_placeholder"), maxlength: "40", autocomplete: "username" });
   const password = h("input", { type: "password", placeholder: t("profile_password"), autocomplete: "new-password" });
@@ -187,6 +190,7 @@ function profileName(id) {
 
 function renderUnlock(id) {
   stopPolling();
+  stopNight();
   state.profile = null;
   const password = h("input", { type: "password", placeholder: t("password"), autocomplete: "current-password" });
   const error = h("p", { class: "status error" });
@@ -251,6 +255,7 @@ function mount(node) {
 /* ------------------------------------------------------------------ profile */
 async function switchProfile() {
   localStorage.removeItem("w2s.profile");
+  stopNight();
   state.profile = null;
   stopPolling();
   await loadProfiles();
@@ -273,8 +278,11 @@ async function openProfile(id) {
   }
   state.page = 1;
   state.swipe = loadSwipe(id);
+  stopNight();
   render();
   watchStatus(profile.status);
+  const lastNight = sessionStorage.getItem("w2s.night." + id);
+  if (lastNight && (profile.nights || []).includes(lastNight)) nightOpen(lastNight).catch(() => {});
 }
 
 async function reloadProfile() {
@@ -299,6 +307,12 @@ async function saveSettings(values) {
 function stopPolling() {
   clearTimeout(state.pollTimer);
   state.pollTimer = null;
+}
+
+function stopNight() {
+  clearInterval(state.nightTimer);
+  state.nightTimer = null;
+  state.night = null;
 }
 
 function watchStatus(status) {
@@ -476,15 +490,17 @@ function render() {
       h("p", {}, h("button", { class: "primary", onclick: openSettings }, "⚙️ " + t("settings")))));
   } else {
     // while swiping, the card and its buttons should fit on one phone screen
-    const swiping = state.tab === "swipe" && state.swipe && !state.swipe.done &&
-      state.swipe.answers.length < state.swipe.keys.length;
+    const swiping = state.tab === "swipe" && (state.night
+      ? !state.night.results && state.night.view.queue.length > 0
+      : state.swipe && !state.swipe.done && state.swipe.answers.length < state.swipe.keys.length);
     if (!swiping) body.push(metrics, searchBar(), state.showFilters ? filterPanel() : null);
     body.push(
       h("div", { class: "tabs" },
         tabButton("films", t("tab_films")), tabButton("swipe", t("tab_swipe")),
         tabButton("services", t("tab_services"))),
       state.tab === "films" ? filmsView(visible, subs)
-        : state.tab === "swipe" ? swipeView(visible, subs) : servicesView(subs));
+        : state.tab === "swipe" ? (state.night ? nightView(subs) : swipeView(visible, subs))
+          : servicesView(subs));
   }
   body.push(h("footer", {}, t("footer")));
   mount(h("div", { class: "wrap" }, body));
@@ -712,7 +728,8 @@ function swipeView(visible, subs) {
             render();
           },
         }, t("swipe_start", { count: visible.length }))
-        : h("p", { class: "empty-state" }, t("swipe_empty")));
+        : h("p", { class: "empty-state" }, t("swipe_empty")),
+      nightIntro());
   }
   // films that left the watchlist since the deck was dealt count as "no"
   while (d.answers.length < d.keys.length && !byKey.has(d.keys[d.answers.length])) d.answers.push(false);
@@ -740,19 +757,7 @@ function swipeView(visible, subs) {
   }
 
   const film = byKey.get(d.keys[d.answers.length]);
-  const a = film.availability;
-  const mine = includedIn(film, subs);
-  const cardEl = h("article", { class: "swipe-card" },
-    h("div", { class: "stamp yes" }, t("swipe_yes")),
-    h("div", { class: "stamp no" }, t("swipe_no")),
-    a?.poster
-      ? h("img", { class: "poster", src: a.poster, alt: "", draggable: "false", referrerpolicy: "no-referrer" })
-      : h("div", { class: "poster empty" }, "🎬"),
-    h("div", { class: "body" },
-      h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film)),
-      mine.length ? h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })) : null,
-      ...offerChips(offersFor(film), subs)));
-  enableDrag(cardEl);
+  const cardEl = swipeCard(film, subs, offersFor(film), swipeAnswer);
   const done = d.answers.length;
   return h("div", { class: "swipe" },
     h("div", { class: "note" }, t("swipe_progress", { done: done + 1, total: d.keys.length })),
@@ -767,13 +772,33 @@ function swipeView(visible, subs) {
       h("button", { onclick: swipeReset }, t("swipe_restart"))));
 }
 
+/** A film card you can drag; onAnswer(yes) is called once it has flown off. */
+function swipeCard(film, subs, offers, onAnswer, extra = null) {
+  const a = film.availability;
+  const mine = includedIn(film, subs);
+  const cardEl = h("article", { class: "swipe-card" },
+    h("div", { class: "stamp yes" }, t("swipe_yes")),
+    h("div", { class: "stamp no" }, t("swipe_no")),
+    a?.poster
+      ? h("img", { class: "poster", src: a.poster, alt: "", draggable: "false", referrerpolicy: "no-referrer" })
+      : h("div", { class: "poster empty" }, "🎬"),
+    h("div", { class: "body" },
+      h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film)),
+      mine.length ? h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })) : null,
+      extra,
+      ...offerChips(offers, subs)));
+  cardEl.onAnswer = onAnswer;
+  enableDrag(cardEl);
+  return cardEl;
+}
+
 /** Throw the card off screen, then record the answer. */
 function fling(cardEl, yes) {
   if (cardEl.dataset.flung) return;
   cardEl.dataset.flung = "1";
   cardEl.classList.add("flying", yes ? "show-yes" : "show-no");
   cardEl.style.transform = `translateX(${yes ? 120 : -120}vw) rotate(${yes ? 25 : -25}deg)`;
-  setTimeout(() => swipeAnswer(yes), 220);
+  setTimeout(() => cardEl.onAnswer(yes), 220);
 }
 
 /** Drag the card sideways with a finger or the mouse; far enough means yes/no. */
@@ -795,6 +820,7 @@ function enableDrag(cardEl) {
     if (!dragging) {
       if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(e.clientY - startY)) return; // a tap or a scroll
       dragging = true;
+      cardEl.classList.add("dragging");
       cardEl.setPointerCapture(e.pointerId);
     }
     cardEl.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
@@ -804,6 +830,7 @@ function enableDrag(cardEl) {
   const end = () => {
     if (startX === null) return;
     startX = null;
+    cardEl.classList.remove("dragging");
     if (!dragging) return;
     const limit = Math.min(120, cardEl.offsetWidth / 3);
     if (Math.abs(dx) > limit) return fling(cardEl, dx > 0);
@@ -817,15 +844,247 @@ function enableDrag(cardEl) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (state.tab !== "swipe" || !state.swipe || state.swipe.done || !state.profile) return;
-  if (document.getElementById("dialog")?.open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (state.tab !== "swipe" || !state.profile || !(state.night || state.swipe)) return;
+  if (document.getElementById("dialog")?.open || document.querySelector(".match-overlay")) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
   const cardEl = document.querySelector(".swipe-card");
   if (e.key === "ArrowRight" && cardEl) fling(cardEl, true);
   else if (e.key === "ArrowLeft" && cardEl) fling(cardEl, false);
-  else if (e.key === "Backspace" || e.key === "z") swipeUndo();
+  else if (e.key === "Backspace" || e.key === "z") state.night ? nightUndo() : swipeUndo();
   else return;
   e.preventDefault();
 });
+
+/* ------------------------------------------------------------------ movie night */
+const nightPath = (code, action = "") => `/profiles/${state.profile.id}/night` + (code ? "/" + code : "") + action;
+
+function nightIntro() {
+  const code = h("input", {
+    type: "text", placeholder: t("night_code_placeholder"), maxlength: "4", autocapitalize: "characters",
+    autocomplete: "off", spellcheck: "false", class: "code-input",
+  });
+  const join = async (event) => {
+    event.preventDefault();
+    if (!code.value.trim()) return;
+    try {
+      const view = await api("POST", nightPath(), { code: code.value.trim() });
+      await nightOpen(view.code);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const running = (state.profile.nights || []);
+  return h("div", { class: "night-intro" },
+    h("h3", {}, t("night_title")),
+    h("p", { class: "note" }, t("night_intro")),
+    running.map((c) => h("button", { onclick: () => nightOpen(c).catch((e) => toast(e.message)) },
+      t("night_continue", { code: c }))),
+    h("button", {
+      class: "primary",
+      onclick: async () => {
+        try {
+          const view = await api("POST", nightPath(), {});
+          await nightOpen(view.code);
+        } catch (e) {
+          toast(e.message);
+        }
+      },
+    }, t("night_start")),
+    h("form", { class: "join-row", onsubmit: join }, code, h("button", { type: "submit" }, t("night_join"))));
+}
+
+async function nightOpen(code) {
+  const view = await api("GET", nightPath(code));
+  let seen = null;
+  try {
+    seen = JSON.parse(sessionStorage.getItem("w2s.seen." + view.code));
+  } catch { /* ignore */ }
+  stopNight();
+  state.night = { code: view.code, view, films: {}, seen: new Set(seen || view.matches), results: false };
+  nightTakeFilms(view);
+  sessionStorage.setItem("w2s.night." + state.profile.id, view.code);
+  state.tab = "swipe";
+  render();
+  state.nightTimer = setInterval(nightPoll, 3000);
+}
+
+function nightTakeFilms(view) {
+  if (!view.films) return;
+  state.night.films = view.films;
+  state.profile.provider_groups = { ...(view.provider_groups || {}), ...state.profile.provider_groups };
+}
+
+/** A new view from the server: update, celebrate new matches, re-render if needed. */
+function nightApply(view, { rerender = true } = {}) {
+  const n = state.night;
+  if (!n || view.code !== n.code) return;
+  const deckChanged = view.deck_version !== n.view.deck_version && !view.films;
+  nightTakeFilms(view);
+  const before = JSON.stringify([n.view.participants, n.view.matches, n.view.queue[0], n.view.votes]);
+  n.view = { ...view, films: undefined };
+  const fresh = view.matches.filter((k) => !n.seen.has(k));
+  fresh.forEach((k) => n.seen.add(k));
+  sessionStorage.setItem("w2s.seen." + n.code, JSON.stringify([...n.seen]));
+  if (deckChanged) {
+    api("GET", nightPath(n.code)).then((full) => nightApply(full)).catch(() => {});
+  }
+  const after = JSON.stringify([n.view.participants, n.view.matches, n.view.queue[0], n.view.votes]);
+  if (rerender && before !== after && state.tab === "swipe" && !document.querySelector(".swipe-card.dragging, .swipe-card.flying")) {
+    render();
+  }
+  if (fresh.length) showMatch(fresh[fresh.length - 1]);
+}
+
+async function nightPoll() {
+  const n = state.night;
+  if (!n || document.hidden) return;
+  try {
+    nightApply(await api("GET", nightPath(n.code) + "?films=0"));
+  } catch (e) {
+    if (/not found|not part/.test(e.message)) {
+      toast(e.message);
+      sessionStorage.removeItem("w2s.night." + state.profile.id);
+      stopNight();
+      state.profile.nights = (state.profile.nights || []).filter((c) => c !== n.code);
+      render();
+    }
+  }
+}
+
+async function nightAnswer(key, yes) {
+  const n = state.night;
+  n.view.queue = n.view.queue.filter((k) => k !== key); // show the next card right away
+  n.view.can_undo = true;
+  render();
+  try {
+    nightApply(await api("POST", nightPath(n.code, "/answer"), { key, yes }));
+  } catch (e) {
+    toast(e.message);
+    nightPoll();
+  }
+}
+
+async function nightUndo() {
+  const n = state.night;
+  if (!n?.view.can_undo) return;
+  try {
+    n.results = false;
+    const view = await api("POST", nightPath(n.code, "/undo"), {});
+    n.view.queue = [];
+    nightApply(view);
+    render();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function nightLeave() {
+  const n = state.night;
+  if (!confirm(t("night_leave_confirm"))) return;
+  try {
+    await api("POST", nightPath(n.code, "/leave"), {});
+  } catch { /* already gone */ }
+  sessionStorage.removeItem("w2s.night." + state.profile.id);
+  state.profile.nights = (state.profile.nights || []).filter((c) => c !== n.code);
+  stopNight();
+  render();
+}
+
+function nightFilm(key) {
+  const film = state.night.films[key];
+  if (!film || !simplify()) return film;
+  return { ...film, availability: { ...film.availability, offers: groupOffers(film.availability.offers || []) } };
+}
+
+function nightBar() {
+  const v = state.night.view;
+  return h("div", { class: "night-bar" },
+    h("div", { class: "night-head" },
+      h("span", {}, t("night_title")),
+      h("span", { class: "code", title: t("night_share") }, v.code),
+      h("button", { class: "inline-btn", onclick: nightLeave }, t("night_leave"))),
+    h("div", { class: "people" }, v.participants.map((p) =>
+      h("span", { class: "person" + (p.me ? " me" : "") + (p.done >= v.total ? " done" : "") },
+        `${p.done >= v.total ? "✓ " : ""}${p.name} ${p.done}/${v.total}`))),
+    v.participants.length < 2 ? h("p", { class: "note" }, t("night_share")) : null);
+}
+
+function nightView(subs) {
+  const n = state.night;
+  const v = n.view;
+  const film = v.queue.length ? nightFilm(v.queue[0]) : null;
+  const top = [nightBar(),
+    h("div", { class: "row-buttons" },
+      h("button", {
+        class: n.results ? "" : "primary",
+        onclick: () => { n.results = !n.results && Boolean(film); render(); },
+      }, n.results || !film ? t("night_back") : t("night_matches", { count: v.matches.length })))];
+  if (!v.total) return h("div", { class: "swipe" }, ...top, h("p", { class: "empty-state" }, t("night_empty")));
+  if (n.results || !film) {
+    if (!film) top.pop();
+    return h("div", { class: "swipe-result" }, ...top, nightResults(subs));
+  }
+  const others = (film.on_lists_of || []);
+  const cardEl = swipeCard(film, subs, film.availability.offers || [], (yes) => nightAnswer(film.key, yes),
+    others.length ? h("div", { class: "caption" }, t("night_on_lists", { names: others.join(", ") })) : null);
+  const done = v.total - v.queue.length;
+  return h("div", { class: "swipe" },
+    ...top,
+    h("div", { class: "progress" }, h("div", { style: `width:${(100 * done) / v.total}%` })),
+    cardEl,
+    h("div", { class: "swipe-buttons" },
+      h("button", { class: "no", onclick: () => fling(cardEl, false) }, t("swipe_no")),
+      h("button", { onclick: nightUndo, disabled: !v.can_undo }, t("swipe_undo")),
+      h("button", { class: "yes", onclick: () => fling(cardEl, true) }, t("swipe_yes"))));
+}
+
+function resultRow(film, subs, extra) {
+  return h("div", { class: "result-row" },
+    film.availability?.poster
+      ? h("img", { src: film.availability.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+      : h("div", { class: "thumb" }, "🎬"),
+    h("div", {}, h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film)),
+      extra, ...offerChips(film.availability?.offers || [], subs)));
+}
+
+function nightResults(subs) {
+  const v = state.night.view;
+  const waiting = v.participants.filter((p) => p.done < v.total).map((p) => p.name);
+  const matches = v.matches.map(nightFilm).filter(Boolean);
+  const rest = v.votes.filter((x) => !v.matches.includes(x.key));
+  return h("div", {},
+    v.queue.length ? null : h("p", { class: "note" }, t("night_done_swiping")),
+    h("p", { class: "note" }, waiting.length ? t("night_waiting", { names: waiting.join(", ") }) : t("night_all_done")),
+    h("h2", {}, "🎉 " + t("night_matches", { count: matches.length })),
+    matches.length ? matches.map((f) => resultRow(f, subs, null)) : h("p", { class: "note" }, t("night_no_matches")),
+    rest.length ? h("h2", {}, t("night_votes")) : null,
+    rest.map((x) => {
+      const film = nightFilm(x.key);
+      return film ? resultRow(film, subs, h("div", { class: "caption" }, t("night_yes_by", { names: x.yes.join(", ") }))) : null;
+    }));
+}
+
+function showMatch(key) {
+  const film = state.night && nightFilm(key);
+  if (!film) return;
+  document.querySelector(".match-overlay")?.remove();
+  const close = () => overlay.remove();
+  const overlay = h("div", { class: "match-overlay", onclick: (e) => { if (e.target === overlay) close(); } },
+    h("div", { class: "match-box" },
+      h("div", { class: "match-title" }, "🎉 " + t("night_match")),
+      film.availability?.poster
+        ? h("img", { src: film.availability.poster, alt: "", referrerpolicy: "no-referrer" })
+        : h("div", { class: "thumb" }, "🎬"),
+      h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`)),
+      h("p", { class: "note" }, t("night_match_note")),
+      h("div", { class: "row-buttons" },
+        h("button", { onclick: close }, t("night_keep_swiping")),
+        h("button", {
+          class: "primary",
+          onclick: () => { close(); state.night.results = true; render(); },
+        }, t("night_show_matches")))));
+  document.body.append(overlay);
+}
 
 function pager(pages) {
   const go = (page) => { state.page = page; render(); window.scrollTo({ top: 0 }); };

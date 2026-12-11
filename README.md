@@ -24,6 +24,9 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
   confirm the Letterboxd Terms of Use notice.
 - **Swipe**: go through the films the current filters show one at a time, say yes or no, and get a
   list of the films you'd watch. Nothing is saved.
+- **Movie night** (lightweight version): one person starts it and shares a 4-letter code, the
+  others join from their own profile. Everyone swipes the combined watchlists (streamable films)
+  on their own phone; a film everyone says yes to is a match. Ends after 24 hours.
 - **Views**: poster cards (12 / 24 / 48 / 96 / all per page), a sortable table, and a *Services* view that counts how many of
   your watchlist films each service carries (useful for picking a subscription).
 - Results are cached for 24 h in `data/cache.json`. Use **Refresh availability** to fetch them again.
@@ -117,7 +120,8 @@ watchlist2streaming/
   swipe.py                      the swipe deck
   i18n.py                       English and German interface texts
   web/                          lightweight version: server.py (HTTP + JSON API), jobs.py
-                                (background refreshes), store.py (profiles), static/ (web page)
+                                (background refreshes), store.py (profiles), nights.py (movie
+                                night), static/ (web page)
 deploy/pi/                      Raspberry Pi install script and systemd service
 deploy/desktop/                 start scripts for Windows / macOS / Linux
 deploy/funnel.sh                publish the page via Tailscale Funnel

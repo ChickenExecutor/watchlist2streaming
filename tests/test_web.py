@@ -30,12 +30,12 @@ class FakeBackend:
         return Availability(found=True, title=title, year=year, offers=offers)
 
 
-def start(tmp_path, password="", with_ratings=False):
+def start(tmp_path, password="", with_ratings=False, backend=None):
     store = ProfileStore(tmp_path)
     jobs = JobRunner(
         store,
         AvailabilityCache(tmp_path / "cache.json"),
-        lambda *a, language="en", **k: FakeBackend(language),
+        lambda *a, language="en", **k: (backend or FakeBackend)(language),
         refresh_hour=None,
         ratings=ratings.RatingCache(tmp_path / "ratings.json") if with_ratings else None,
     )
@@ -342,5 +342,103 @@ def test_letterboxd_ratings(tmp_path, monkeypatch):
 
         session.put(url + "/settings", json={"show_ratings": False})
         assert all(f["rating"] is None for f in session.get(url).json()["films"])
+    finally:
+        server.shutdown()
+
+
+class StreamingBackend(FakeBackend):
+    """Everything streams somewhere, except The Lighthouse (rent only)."""
+
+    def lookup(self, title, year):
+        if title == "The Lighthouse":
+            return Availability(found=True, title=title, year=year, offers=[Offer("Apple TV", "rent", 3.99)])
+        return Availability(found=True, title=title, year=year, offers=[Offer("Netflix", "flatrate")])
+
+
+def test_movie_night(tmp_path, monkeypatch):
+    server, anna, base = start(tmp_path, backend=StreamingBackend)
+    ben = requests.Session()
+    ben.trust_env = False
+    cleo = requests.Session()
+    cleo.trust_env = False
+    try:
+        a_url, b_url, c_url = (base + "/api/profiles/" + n for n in ("anna", "ben", "cleo"))
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        cleo.post(base + "/api/profiles", json={"name": "Cleo", "password": "cleo-pw"})
+        anna.post(a_url + "/watchlist", data=SAMPLE_CSV.read_bytes())  # 7 films, 6 streaming
+        ben.post(b_url + "/watchlist", data=(
+            "Date,Name,Year,Letterboxd URI\n2024-01-01,Se7en,1995,https://boxd.it/29zs\n"
+            "2024-01-01,Heat,1995,https://boxd.it/heat\n").encode())
+        wait_idle(anna, a_url)
+        wait_idle(ben, b_url)
+
+        night = anna.post(a_url + "/night", json={}).json()
+        code = night["code"]
+        assert len(code) == 4 and night["is_host"] and night["total"] == 6
+        assert anna.get(a_url).json()["nights"] == [code]
+
+        # joining needs the right code, and only your own (unlocked) profile
+        assert ben.post(b_url + "/night", json={"code": "ZZZZ"}).status_code == 400
+        assert anna.post(b_url + "/night", json={"code": code}).status_code == 403
+        joined = ben.post(b_url + "/night", json={"code": code.lower()}).json()
+        assert joined["total"] == 7  # Heat added from Ben's list
+        assert [p["name"] for p in joined["participants"]] == ["Anna", "Ben"]
+        heat = joined["films"]["heat|1995"]
+        assert heat["on_lists_of"] == ["Ben"] and joined["films"]["se7en|1995"]["on_lists_of"] == ["Anna", "Ben"]
+        assert "the lighthouse|2019" not in joined["films"]  # rent only
+
+        # everyone sees the same order
+        a_view = anna.get(a_url + "/night/" + code).json()
+        assert a_view["queue"] == joined["queue"]
+        assert "films" not in anna.get(a_url + "/night/" + code + "?films=0").json()
+
+        first, second = a_view["queue"][:2]
+        r = anna.post(a_url + f"/night/{code}/answer", json={"key": first, "yes": True}).json()
+        assert r["new_match"] is None and r["queue"][0] == second
+        assert anna.post(a_url + f"/night/{code}/answer", json={"key": first, "yes": True}).status_code == 400
+        r = ben.post(b_url + f"/night/{code}/answer", json={"key": first, "yes": True}).json()
+        assert r["new_match"] == first and r["matches"] == [first]
+
+        anna.post(a_url + f"/night/{code}/answer", json={"key": second, "yes": True})
+        r = ben.post(b_url + f"/night/{code}/answer", json={"key": second, "yes": False}).json()
+        assert r["new_match"] is None
+        assert [v["count"] for v in r["votes"]] == [2, 1]
+        assert r["votes"][0]["yes"] == ["Anna", "Ben"]
+        r = ben.post(b_url + f"/night/{code}/undo").json()
+        assert r["queue"][0] == second
+        r = ben.post(b_url + f"/night/{code}/answer", json={"key": second, "yes": True}).json()
+        assert r["new_match"] == second and r["matches"] == [first, second]
+
+        # a late joiner has to agree too before it is a match again
+        r = cleo.post(c_url + "/night", json={"code": code}).json()
+        assert r["matches"] == [] and len(r["queue"]) == 7
+        r = cleo.post(c_url + f"/night/{code}/answer", json={"key": first, "yes": True}).json()
+        assert r["new_match"] == first
+
+        cleo.post(c_url + f"/night/{code}/leave")
+        assert cleo.get(c_url).json()["nights"] == []
+        assert anna.get(a_url + "/night/" + code).json()["matches"] == [first, second]
+
+        # nights end after 24 hours
+        later = time.time() + 25 * 3600
+        monkeypatch.setattr(server.RequestHandlerClass.app.nights, "clock", lambda: later)
+        assert anna.get(a_url + "/night/" + code).status_code == 400
+        assert anna.get(a_url).json()["nights"] == []
+    finally:
+        server.shutdown()
+
+
+def test_movie_night_join_is_throttled(tmp_path, monkeypatch):
+    from watchlist2streaming.web.server import Throttle
+
+    monkeypatch.setattr(Throttle, "MAX_FAILURES", 3)
+    monkeypatch.setattr("watchlist2streaming.web.server.time.sleep", lambda s: None, raising=False)
+    server, session, base = start(tmp_path)
+    try:
+        session.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        url = base + "/api/profiles/anna/night"
+        codes = [session.post(url, json={"code": "QQQ" + c}).status_code for c in "ABCD"]
+        assert codes == [400, 400, 400, 429]
     finally:
         server.shutdown()

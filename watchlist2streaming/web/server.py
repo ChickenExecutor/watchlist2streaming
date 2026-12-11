@@ -31,6 +31,7 @@ from ..i18n import LANGUAGES, STRINGS
 from ..watchlist import WatchlistError
 from ..ratings import RatingCache, film_url
 from .jobs import JobRunner, needs_refresh, wants_ratings
+from .nights import NightError, NightStore
 from ..grouping import group_provider
 from .store import Profile, ProfileError, ProfileStore
 
@@ -124,6 +125,9 @@ class App:
             tmdb_key=tmdb_key,
             ratings=RatingCache(self.data_dir / "ratings.json"),
         )
+        self.nights = NightStore(
+            self.data_dir / "nights.json", self.store, ratings=self.jobs.ratings, wants_ratings=wants_ratings
+        )
 
     # ------------------------------------------------------------- auth
     def _sign(self, message: str) -> str:
@@ -212,6 +216,7 @@ class App:
             "films": films,
             "refreshed_at": results.get("refreshed_at"),
             "status": self.jobs.status(profile.id),
+            "nights": self.nights.nights_of(profile.id),
         }
 
     def update_settings(self, profile_id: str, values: dict) -> dict:
@@ -367,10 +372,13 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return self._json({"id": profile.id, "name": profile.name}, 201, headers={"Set-Cookie": cookie})
 
-        m = re.fullmatch(r"/profiles/([a-z0-9-]{1,40})(/[a-z]+)?", path)
+        m = re.fullmatch(r"/profiles/([a-z0-9-]{1,40})(/[a-z]+)?(?:/([A-Za-z0-9]{1,8})(/[a-z]+)?)?", path)
         if not m:
             return self._error(404, "Not found")
         pid, action = m.group(1), m.group(2) or ""
+        night_code, night_action = m.group(3), m.group(4) or ""
+        if night_code and action != "/night":
+            return self._error(404, "Not found")
         profile = app.store.get(pid)
         cookie_name = app.profile_cookie_name(pid)
 
@@ -403,6 +411,9 @@ class Handler(BaseHTTPRequestHandler):
             cookie = self._cookie(cookie_name, app.profile_token(profile), PROFILE_COOKIE_DAYS * 86400)
             return self._json({"ok": True}, headers={"Set-Cookie": cookie})
 
+        if action == "/night":
+            return self._night(method, pid, night_code, night_action)
+
         if method == "GET" and action == "":
             return self._json(app.profile_view(pid))
         if method == "GET" and action == "/status":
@@ -425,6 +436,37 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and action == "/refresh":
             app.store.get(pid)
             return self._json(app.jobs.enqueue(pid, force=bool(self._json_body().get("force"))))
+        return self._error(404, "Not found")
+
+
+    def _night(self, method: str, pid: str, code: str | None, action: str) -> None:
+        nights = self.app.nights
+        if code is None and method == "POST":
+            body = self._json_body()
+            if not body.get("code"):
+                return self._json(nights.create(pid), 201)
+            key = "join:" + pid  # codes are short: don't let anyone guess them
+            if self._too_many(key):
+                return None
+            try:
+                view = nights.join(str(body["code"])[:8], pid)
+            except NightError:
+                self.app.throttle.fail(key)
+                raise
+            self.app.throttle.reset(key)
+            return self._json(view)
+        if code is None:
+            return self._error(404, "Not found")
+        if method == "GET" and action == "":
+            return self._json(nights.view(code, pid, with_films="films=0" not in self.path))
+        if method == "POST" and action == "/answer":
+            body = self._json_body()
+            return self._json(nights.answer(code, pid, str(body.get("key", "")), bool(body.get("yes"))))
+        if method == "POST" and action == "/undo":
+            return self._json(nights.undo(code, pid))
+        if method == "POST" and action == "/leave":
+            nights.leave(code, pid)
+            return self._json({"ok": True})
         return self._error(404, "Not found")
 
 
