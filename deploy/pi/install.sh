@@ -40,6 +40,22 @@ W2S_WORKERS=2
 CONF
 fi
 
+# TMDB key: pass it as TMDB_API_KEY=... ./deploy/pi/install.sh, or type it when asked.
+# It is stored only in $ENV_FILE (readable by root), never in the repository.
+TMDB_KEY="${TMDB_API_KEY:-}"
+if [ -z "$TMDB_KEY" ] && [ -t 0 ] && ! sudo grep -q '^TMDB_API_KEY=.' "$ENV_FILE"; then
+  read -r -p "TMDB API key for the TMDB data source (optional, Enter to skip): " TMDB_KEY
+fi
+if [ -n "$TMDB_KEY" ]; then
+  if [[ "$TMDB_KEY" =~ ^[A-Za-z0-9._-]+$ ]]; then
+    sudo sed -i '/^#\{0,1\}TMDB_API_KEY=/d' "$ENV_FILE"
+    echo "TMDB_API_KEY=$TMDB_KEY" | sudo tee -a "$ENV_FILE" >/dev/null
+    echo "==> TMDB key saved in $ENV_FILE"
+  else
+    echo "That doesn't look like a TMDB key; skipped. Add it to $ENV_FILE later." >&2
+  fi
+fi
+
 echo "==> Installing the systemd service"
 sed -e "s|@USER@|$APP_USER|g" -e "s|@APP_DIR@|$APP_DIR|g" -e "s|@DATA_DIR@|$DATA_DIR|g" \
   "$APP_DIR/deploy/pi/watchlist2streaming.service" | sudo tee "$UNIT" >/dev/null

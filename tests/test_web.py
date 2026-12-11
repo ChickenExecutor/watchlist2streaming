@@ -172,3 +172,23 @@ def test_password(tmp_path):
         assert session.get(base + "/api/profiles").status_code == 401
     finally:
         server.shutdown()
+
+
+def test_tmdb_offered_and_used_when_key_is_set(tmp_path):
+    seen = []
+
+    def factory(backend_id, *, tmdb_key="", country="DE", language="en"):
+        seen.append((backend_id, tmdb_key, language))
+        return FakeBackend(language)
+
+    store = ProfileStore(tmp_path)
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), factory,
+                     tmdb_key="dummy-key", refresh_hour=None)
+    app = App(tmp_path, tmdb_key="dummy-key", jobs=jobs)
+    assert app.config(True)["backends"] == ["justwatch", "tmdb"]
+
+    store.create("Anna").save_watchlist(SAMPLE_CSV.read_bytes())
+    app.update_settings("anna", {"backend": "tmdb", "language": "de"})
+    jobs.run("anna")
+    assert seen[-1] == ("tmdb", "dummy-key", "de")
+    assert store.get("anna").results()["backend"] == "tmdb"

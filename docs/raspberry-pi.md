@@ -28,6 +28,11 @@ git clone -b pi-lite https://github.com/ChickenExecutor/watchlist2streaming.git
 cd watchlist2streaming && ./deploy/pi/install.sh
 ```
 
+The script asks for an optional **TMDB API key**, which enables the TMDB data source. You can also
+pass it directly: `TMDB_API_KEY=your-key ./deploy/pi/install.sh`. Running the script again with a
+new key replaces the old one. The key is stored only in `/etc/watchlist2streaming.env`, which
+only root can read, and never in the repository.
+
 The script installs `python3-requests` from the system packages, so nothing gets compiled. It
 then creates the settings file `/etc/watchlist2streaming.env` and starts a background service
 that comes back after reboots and restarts if it crashes. At the end it prints the address to
