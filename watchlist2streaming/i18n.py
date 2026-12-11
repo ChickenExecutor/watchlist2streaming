@@ -14,7 +14,7 @@ STRINGS: dict[str, dict[str, str]] = {
         # watchlist / sync
         "watchlist": "🎬 Watchlist",
         "lb_username": "Letterboxd username",
-        "lb_username_placeholder": "e.g. keanude",
+        "lb_username_placeholder": "e.g. your-username",
         "lb_username_help": "Your watchlist must be public. It is read from letterboxd.com/<username>/watchlist/.",
         "sync_button": "⬇️ Sync from Letterboxd",
         "tos_warning": (
@@ -131,7 +131,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "language": "🌐 Sprache",
         "watchlist": "🎬 Watchlist",
         "lb_username": "Letterboxd-Benutzername",
-        "lb_username_placeholder": "z. B. keanude",
+        "lb_username_placeholder": "z. B. dein-benutzername",
         "lb_username_help": (
             "Deine Watchlist muss öffentlich sein. Sie wird von "
             "letterboxd.com/<benutzername>/watchlist/ gelesen."
