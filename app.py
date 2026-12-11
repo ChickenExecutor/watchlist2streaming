@@ -27,6 +27,7 @@ from watchlist2streaming.filters import (
     included_in_subscription,
     provider_coverage,
 )
+from watchlist2streaming.grouping import group_availability, group_names, group_provider
 from watchlist2streaming.i18n import LANGUAGES, translator
 from watchlist2streaming.models import OFFER_TYPES, Offer
 from watchlist2streaming.service import lookup_all
@@ -274,13 +275,32 @@ if refresh or st.session_state.get("run_id") != run_id:
     bar.empty()
 
 results = st.session_state.results
-rows = [Row(e, results[e.key]) for e in entries if e.key in results]
-providers = all_providers(rows)
-subscriptions = set(settings.subscriptions)
 
-# --------------------------------------------------------------------- sidebar: filters
+# --------------------------------------------------------------------- sidebar: subscriptions
 with st.sidebar:
     st.header(t("my_subscriptions"))
+    simplify = st.toggle(
+        t("simplify_services"),
+        value=settings.simplify_services,
+        help=t("simplify_services_help"),
+        key="simplify_services",
+    )
+    if simplify != settings.simplify_services:
+        settings.simplify_services = simplify
+        save_settings()
+        # names change between grouped and single services: start these widgets afresh
+        for key in ("subscriptions", "provider_filter"):
+            st.session_state.pop(key, None)
+
+rows = [Row(e, results[e.key]) for e in entries if e.key in results]
+if simplify:
+    rows = [Row(r.entry, group_availability(r.availability)) for r in rows]
+providers = all_providers(rows)
+stored_subscriptions = set(settings.subscriptions)
+# what the user sees and what offers are compared against
+subscriptions = (group_names(stored_subscriptions) if simplify else stored_subscriptions)
+
+with st.sidebar:
     chosen = st.multiselect(
         t("services_i_pay_for"),
         options=sorted(set(providers) | subscriptions, key=str.casefold),
@@ -289,7 +309,14 @@ with st.sidebar:
         key="subscriptions",
     )
     if set(chosen) != subscriptions:
-        settings.subscriptions = sorted(chosen, key=str.casefold)
+        if simplify:
+            # keep single services whose group is still chosen, add newly chosen groups
+            kept = {s for s in stored_subscriptions if group_provider(s) in chosen}
+            added = set(chosen) - group_names(stored_subscriptions)
+            new_subscriptions = kept | added
+        else:
+            new_subscriptions = set(chosen)
+        settings.subscriptions = sorted(new_subscriptions, key=str.casefold)
         save_settings()
         subscriptions = set(chosen)
 

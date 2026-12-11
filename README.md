@@ -1,4 +1,4 @@
-# watchlist2streaming 🎬🇩🇪
+# watchlist2streaming 
 
 Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every film, which services in
 **Germany** let you stream it with a subscription, watch it free, rent it or buy it.
@@ -15,6 +15,9 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
 - **Search** by title or year.
 - **Filters**: offer type (subscription / free / free with ads / rent / buy), specific services,
   and **only my subscriptions**.
+- **Simplify services** (optional): groups services by where you pay. All Amazon Channels become
+  *Amazon Channels*, all Apple TV Channels become *Apple TV Channels*, and ad or basic tiers count as
+  the main service.
 - **My subscriptions** are saved locally, and films included in them are marked green.
 - **Three views**: poster cards (12 / 24 / 48 / 96 / all per page), a sortable table, and a *Services* view that counts how many of
   your watchlist films each service carries (useful for picking a subscription).

@@ -16,6 +16,7 @@ class Settings:
     letterboxd_tos_ack: bool = False  # user acknowledged the Terms of Use warning for syncing
     language: str = "en"
     page_size: int = 24  # films per page in the card view; 0 = all
+    simplify_services: bool = False  # group channels/ad tiers, see grouping.py
 
     @classmethod
     def load(cls, path: str | Path) -> "Settings":
