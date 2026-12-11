@@ -192,3 +192,17 @@ def test_tmdb_offered_and_used_when_key_is_set(tmp_path):
     jobs.run("anna")
     assert seen[-1] == ("tmdb", "dummy-key", "de")
     assert store.get("anna").results()["backend"] == "tmdb"
+
+
+def test_load_env_file(tmp_path, monkeypatch):
+    from watchlist2streaming.web.server import load_env_file
+
+    env = tmp_path / "w2s.env"
+    env.write_text('# comment\nTMDB_API_KEY="abc123"\nW2S_PORT=9000\n#W2S_PASSWORD=x\nEMPTY=\n', encoding="utf-8")
+    monkeypatch.delenv("TMDB_API_KEY", raising=False)
+    monkeypatch.setenv("W2S_PORT", "8080")  # already set: not overridden
+    assert load_env_file(env) == ["TMDB_API_KEY"]
+    import os
+    assert os.environ["TMDB_API_KEY"] == "abc123" and os.environ["W2S_PORT"] == "8080"
+    monkeypatch.delenv("TMDB_API_KEY")
+    assert load_env_file(tmp_path / "missing.env") == []

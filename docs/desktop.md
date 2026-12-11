@@ -46,8 +46,10 @@ otherwise phones can't connect. macOS may ask the same; click *Allow*.
 
 ## 3. Settings (optional)
 
-Copy `w2s.env.example` to `w2s.env` in the project folder and edit it. The start scripts read
-it on every start.
+Copy `w2s.env.example` to `w2s.env` in the project folder and edit it. The server reads it on every
+start, however you start it. On Windows, make sure the file is really called `w2s.env` and not
+`w2s.env.txt` (Explorer hides the extension by default). When the server starts, it prints whether the
+TMDB data source is on.
 
 | Setting | Meaning |
 | --- | --- |

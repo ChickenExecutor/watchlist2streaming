@@ -90,6 +90,7 @@ class App:
             "authenticated": authenticated,
             "languages": LANGUAGES,
             "backends": available,
+            "all_backends": list(backends.BACKEND_IDS),
         }
 
     def profile_view(self, profile_id: str) -> dict:
@@ -282,6 +283,29 @@ def make_server(app: App, host: str, port: int) -> ThreadingHTTPServer:
     return server
 
 
+PROJECT_DIR = Path(__file__).resolve().parents[2]
+
+
+def load_env_file(path: Path) -> list[str]:
+    """Read KEY=VALUE lines into os.environ without overriding variables that are already set."""
+    loaded = []
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return loaded
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key and value and key not in os.environ:
+            os.environ[key] = value
+            loaded.append(key)
+    return loaded
+
+
 def lan_address() -> str | None:
     """This computer's address in the local network (no data is sent)."""
     try:
@@ -293,12 +317,14 @@ def lan_address() -> str | None:
 
 
 def main(argv: list[str] | None = None) -> None:
+    env_file = PROJECT_DIR / "w2s.env"
+    loaded_env = load_env_file(env_file)
     parser = argparse.ArgumentParser(description="Lightweight watchlist2streaming web server")
     parser.add_argument("--host", default=os.environ.get("W2S_HOST", "0.0.0.0"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("W2S_PORT", "8080")))
     parser.add_argument(
         "--data-dir",
-        default=os.environ.get("W2S_DATA_DIR", str(Path(__file__).resolve().parents[2] / "data-lite")),
+        default=os.environ.get("W2S_DATA_DIR", str(PROJECT_DIR / "data-lite")),
         help="Where profiles and the cache are stored (default: data-lite/ in the project folder)",
     )
     parser.add_argument(
@@ -315,8 +341,11 @@ def main(argv: list[str] | None = None) -> None:
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",
     )
+    if loaded_env:
+        log.info("Settings read from %s: %s", env_file, ", ".join(loaded_env))
     password = os.environ.get("W2S_PASSWORD", "")
-    tmdb_key = os.environ.get("TMDB_API_KEY", "")
+    tmdb_key = os.environ.get("TMDB_API_KEY", "").strip()
+    log.info("TMDB data source: %s", "on" if tmdb_key else "off (set TMDB_API_KEY in w2s.env to turn it on)")
     data_dir = Path(args.data_dir)
     store = ProfileStore(data_dir)
     jobs = JobRunner(

@@ -570,7 +570,13 @@ function settingsContent(redraw, close) {
         await save({ language: v });
       })),
     h("label", {}, h("span", { class: "note" }, t("availability_from")),
-      select(state.config.backends, s.backend, (b) => t("backend_" + b), (v) => save({ backend: v }))));
+      h("select", { onchange: (e) => save({ backend: e.target.value }) },
+        (state.config.all_backends || state.config.backends).map((b) => {
+          const usable = state.config.backends.includes(b);
+          return h("option", { value: b, selected: b === s.backend, disabled: !usable },
+            t("backend_" + b) + (usable ? "" : " – " + t("backend_unavailable")));
+        })),
+      state.config.backends.includes("tmdb") ? null : h("p", { class: "note" }, t("tmdb_not_configured"))));
 
   // subscriptions
   const subs = new Set(s.subscriptions);

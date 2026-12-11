@@ -151,6 +151,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "subscriptions_help_lite": "Saved in your profile. Films included in them are marked green.",
         "lookup_errors_lite": "⚠️ {count} lookup(s) failed.",
         "retry": "Retry",
+        "backend_unavailable": "not set up",
+        "tmdb_not_configured": "TMDB needs an API key on the server: set TMDB_API_KEY in w2s.env (desktop) or /etc/watchlist2streaming.env (Pi), then restart the server.",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -297,6 +299,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "subscriptions_help_lite": "Wird in deinem Profil gespeichert. Filme, die darin enthalten sind, werden grün markiert.",
         "lookup_errors_lite": "⚠️ {count} Abfrage(n) fehlgeschlagen.",
         "retry": "Erneut versuchen",
+        "backend_unavailable": "nicht eingerichtet",
+        "tmdb_not_configured": "TMDB braucht einen API-Schlüssel auf dem Server: TMDB_API_KEY in w2s.env (Desktop) oder /etc/watchlist2streaming.env (Pi) eintragen und den Server neu starten.",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }
