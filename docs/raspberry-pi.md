@@ -134,5 +134,7 @@ journalctl -u watchlist2streaming -f
 cd ~/watchlist2streaming && git pull && sudo systemctl restart watchlist2streaming
 ```
 
-The first refresh of about 150 films takes a minute or two on a Pi Zero. After that only new
+The first refresh of about 150 films takes a minute or two on a Pi Zero. Letterboxd ratings (if turned on in *Settings → Watchlist*) are
+read one film at a time afterwards, which takes another 2–3 minutes for 150 films; they are then
+cached for a week. After that only new
 films are looked up, plus anything older than 24 hours during the nightly refresh.

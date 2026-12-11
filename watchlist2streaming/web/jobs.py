@@ -18,6 +18,7 @@ from .. import letterboxd
 from ..backends import TMDB_LANGUAGES
 from ..backends.base import Backend
 from ..cache import AvailabilityCache
+from ..ratings import RatingCache, fetch_ratings, film_url
 from ..service import lookup_all
 from .store import Profile, ProfileError, ProfileStore
 
@@ -37,6 +38,7 @@ class JobRunner:
         country: str = "DE",
         max_workers: int = 3,
         refresh_hour: int | None = 4,
+        ratings: RatingCache | None = None,
     ) -> None:
         self.store = store
         self.cache = cache
@@ -45,6 +47,7 @@ class JobRunner:
         self.country = country
         self.max_workers = max_workers
         self.refresh_hour = refresh_hour
+        self.ratings = ratings  # None: no Letterboxd ratings
         self._queue: queue.Queue[tuple[str, bool, bool]] = queue.Queue()
         self._status: dict[str, dict] = {}
         self._lock = threading.Lock()
@@ -65,7 +68,7 @@ class JobRunner:
         with self._lock:
             state = (self._status.get(profile_id) or {}).get("state")
         if state not in ("queued", "running"):
-            self._set(profile_id, state="queued", done=0, total=0, error=None, warning=None)
+            self._set(profile_id, state="queued", done=0, total=0, error=None, warning=None, ratings_error=None)
             self._queue.put((profile_id, sync, force))
         return self.status(profile_id)
 
@@ -100,7 +103,7 @@ class JobRunner:
         except ProfileError:
             self._set(profile_id, state="idle", error="Unknown profile")
             return
-        self._set(profile_id, state="running", done=0, total=0, error=None, warning=None)
+        self._set(profile_id, state="running", done=0, total=0, error=None, warning=None, ratings_error=None)
         settings = profile.settings()
 
         if sync and settings.letterboxd_user and settings.letterboxd_tos_ack:
@@ -135,6 +138,17 @@ class JobRunner:
             entries, backend, self.cache, refresh=force, max_workers=self.max_workers, progress=progress
         )
         profile.save_results(settings.backend, getattr(backend, "language", ""), results)
+
+        if self.ratings is not None and wants_ratings(settings):
+            self._set(profile_id, phase="ratings", done=0, total=0)
+
+            def rating_progress(done: int, total: int) -> None:
+                self._set(profile_id, done=done, total=total)
+
+            # one film at a time, slowly: this reads Letterboxd's website
+            _, error = fetch_ratings(entries, self.ratings, workers=1, delay=0.5, progress=rating_progress)
+            if error:
+                self._set(profile_id, ratings_error=error)
         self._set(
             profile_id,
             state="idle",
@@ -144,8 +158,17 @@ class JobRunner:
         )
 
 
-def needs_refresh(profile: Profile) -> bool:
+def wants_ratings(settings) -> bool:
+    return bool(settings.show_ratings and settings.letterboxd_tos_ack)
+
+
+def needs_refresh(profile: Profile, ratings: RatingCache | None = None) -> bool:
     """True when the stored results don't cover the current watchlist or settings."""
+    if ratings is not None and wants_ratings(profile.settings()):
+        for entry in profile.entries():
+            url = film_url(entry.uri)
+            if url and not ratings.peek(url)[0]:
+                return True
     results = profile.results()
     if not results:
         return bool(profile.entries())

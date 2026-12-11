@@ -29,7 +29,8 @@ from .. import backends
 from ..cache import AvailabilityCache
 from ..i18n import LANGUAGES, STRINGS
 from ..watchlist import WatchlistError
-from .jobs import JobRunner, needs_refresh
+from ..ratings import RatingCache, film_url
+from .jobs import JobRunner, needs_refresh, wants_ratings
 from ..grouping import group_provider
 from .store import Profile, ProfileError, ProfileStore
 
@@ -48,7 +49,7 @@ COOKIE = "w2s_auth"
 PROFILE_COOKIE_DAYS = 90
 SETTABLE = {
     "subscriptions", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size",
-    "simplify_services",
+    "simplify_services", "show_ratings",
 }
 
 
@@ -121,6 +122,7 @@ class App:
             AvailabilityCache(self.data_dir / "cache.json"),
             make_backend or backends.make_backend,
             tmdb_key=tmdb_key,
+            ratings=RatingCache(self.data_dir / "ratings.json"),
         )
 
     # ------------------------------------------------------------- auth
@@ -184,9 +186,12 @@ class App:
                 groups[offer["provider"]] = group_provider(offer["provider"])
         for name in settings.subscriptions:
             groups[name] = group_provider(name)
+        ratings = self.jobs.ratings if wants_ratings(settings) else None
         films = []
         for e in profile.entries():
             availability = stored.get(e.key)
+            url = film_url(e.uri) if ratings is not None else None
+            rating = ratings.peek(url)[1] if url else None
             films.append(
                 {
                     "key": e.key,
@@ -195,6 +200,7 @@ class App:
                     "added": e.added.isoformat() if e.added else None,
                     "uri": e.uri,
                     "availability": availability,  # None = not looked up yet
+                    "rating": rating.value if rating else None,
                 }
             )
         return {
@@ -224,13 +230,13 @@ class App:
                 value = str(value).strip().lstrip("@")
                 if value and not re.match(r"^[A-Za-z0-9_]{1,40}$", value):
                     raise ProfileError("That doesn't look like a Letterboxd username.")
-            elif key in ("letterboxd_tos_ack", "simplify_services"):
+            elif key in ("letterboxd_tos_ack", "simplify_services", "show_ratings"):
                 value = bool(value)
             elif key == "page_size":
                 value = int(value) if int(value) in (12, 24, 48, 96, 0) else 24
             setattr(settings, key, value)
         profile.save_settings(settings)
-        if needs_refresh(profile):
+        if needs_refresh(profile, self.jobs.ratings):
             self.jobs.enqueue(profile.id)
         return asdict(settings)
 
@@ -528,11 +534,12 @@ def main(argv: list[str] | None = None) -> None:
         tmdb_key=tmdb_key,
         max_workers=max(1, args.workers),
         refresh_hour=None if args.refresh_hour < 0 else args.refresh_hour,
+        ratings=RatingCache(data_dir / "ratings.json"),
     )
     app = App(data_dir, password=password, tmdb_key=tmdb_key, jobs=jobs)
     jobs.start()
     for profile in store.all():  # pick up films added while the server was off
-        if needs_refresh(profile):
+        if needs_refresh(profile, jobs.ratings):
             jobs.enqueue(profile.id)
 
     server = make_server(app, args.host, args.port)

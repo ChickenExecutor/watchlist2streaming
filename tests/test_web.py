@@ -8,7 +8,7 @@ import time
 import pytest
 import requests
 
-from watchlist2streaming import letterboxd
+from watchlist2streaming import letterboxd, ratings
 from watchlist2streaming.cache import AvailabilityCache
 from watchlist2streaming.models import Availability, Offer
 from watchlist2streaming.web.jobs import JobRunner
@@ -30,13 +30,14 @@ class FakeBackend:
         return Availability(found=True, title=title, year=year, offers=offers)
 
 
-def start(tmp_path, password=""):
+def start(tmp_path, password="", with_ratings=False):
     store = ProfileStore(tmp_path)
     jobs = JobRunner(
         store,
         AvailabilityCache(tmp_path / "cache.json"),
         lambda *a, language="en", **k: FakeBackend(language),
         refresh_hour=None,
+        ratings=ratings.RatingCache(tmp_path / "ratings.json") if with_ratings else None,
     )
     app = App(tmp_path, password=password, jobs=jobs)
     jobs.start()
@@ -309,3 +310,37 @@ def test_simplify_services_setting_and_groups(web):
     assert saved["simplify_services"] is True
     groups = session.get(url).json()["provider_groups"]
     assert groups["MGM Plus Amazon Channel"] == "Amazon Channels"
+
+
+def test_letterboxd_ratings(tmp_path, monkeypatch):
+    fetched = []
+
+    def fake_fetch(session, url):
+        fetched.append(url)
+        return ratings.Rating(4.31, 10) if url.endswith("29zs") else None  # Se7en rated, others not
+
+    monkeypatch.setattr(ratings, "fetch_rating", fake_fetch)
+    monkeypatch.setattr(ratings.time, "sleep", lambda s: None)
+    server, session, base = start(tmp_path, with_ratings=True)
+    try:
+        session.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        url = base + "/api/profiles/anna"
+        session.post(url + "/watchlist", data=SAMPLE_CSV.read_bytes())
+        wait_idle(session, url)
+        assert fetched == []  # not without the Letterboxd notice confirmed
+        assert all(f["rating"] is None for f in session.get(url).json()["films"])
+
+        session.put(url + "/settings", json={"letterboxd_tos_ack": True})  # starts a refresh
+        wait_idle(session, url)
+        assert len(fetched) == 7
+        films = {f["name"]: f["rating"] for f in session.get(url).json()["films"]}
+        assert films["Se7en"] == 4.31 and films["American Psycho"] is None
+
+        session.post(url + "/refresh")
+        wait_idle(session, url)
+        assert len(fetched) == 7  # cached for a week
+
+        session.put(url + "/settings", json={"show_ratings": False})
+        assert all(f["rating"] is None for f in session.get(url).json()["films"])
+    finally:
+        server.shutdown()

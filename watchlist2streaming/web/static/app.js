@@ -5,7 +5,7 @@
 
 const OFFER_TYPES = ["flatrate", "free", "ads", "rent", "buy"];
 const SHOW_MODES = ["matching", "all", "none"];
-const SORTS = ["added_desc", "added_asc", "title", "year"];
+const SORTS = ["added_desc", "added_asc", "title", "year", "rating"];
 const PAGE_SIZES = [12, 24, 48, 96, 0];
 
 const state = {
@@ -19,6 +19,7 @@ const state = {
   page: 1,
   tab: "films",
   pollTimer: null,
+  swipe: null, // { keys, answers, done } while swiping; kept for this browser tab only
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -271,6 +272,7 @@ async function openProfile(id) {
     state.filters = defaultFilters();
   }
   state.page = 1;
+  state.swipe = loadSwipe(id);
   render();
   watchStatus(profile.status);
 }
@@ -324,6 +326,7 @@ function renderStatus() {
   let text;
   if (s.state === "queued") text = t("status_queued");
   else if (s.state === "running" && s.phase === "sync") text = t("status_sync");
+  else if (s.state === "running" && s.phase === "ratings") text = t("loading_ratings", { done: s.done || 0, total: s.total || "…" });
   else if (s.state === "running") text = t("status_running", { done: s.done || 0, total: s.total || "…" });
   else if (s.error) {
     text = t("status_error", { error: s.error });
@@ -332,6 +335,9 @@ function renderStatus() {
   else text = state.profile.films.length ? t("status_never") : "";
   const children = [text];
   if (s.warning) children.push(h("div", { class: "status error" }, t("sync_failed", { error: s.warning })));
+  if (s.ratings_error && !["queued", "running"].includes(s.state)) {
+    children.push(h("div", { class: "note" }, t("ratings_failed", { error: s.ratings_error })));
+  }
   const failed = state.profile.films.filter((f) => f.availability?.error).length;
   if (failed && !["queued", "running"].includes(s.state)) {
     // Failed lookups aren't cached, so a normal refresh retries just those films.
@@ -427,6 +433,7 @@ function filteredFilms() {
     added_asc: (x, y) => added(x).localeCompare(added(y)),
     title: (x, y) => displayTitle(x.film).localeCompare(displayTitle(y.film), state.lang),
     year: (x, y) => (y.film.year || 0) - (x.film.year || 0),
+    rating: (x, y) => (y.film.rating ?? -1) - (x.film.rating ?? -1),
   };
   return out.sort(sorters[f.sort] || sorters.added_desc);
 }
@@ -468,10 +475,16 @@ function render() {
     body.push(h("div", { class: "empty-state" }, t("get_started_lite"),
       h("p", {}, h("button", { class: "primary", onclick: openSettings }, "⚙️ " + t("settings")))));
   } else {
-    body.push(metrics, searchBar(), state.showFilters ? filterPanel() : null,
+    // while swiping, the card and its buttons should fit on one phone screen
+    const swiping = state.tab === "swipe" && state.swipe && !state.swipe.done &&
+      state.swipe.answers.length < state.swipe.keys.length;
+    if (!swiping) body.push(metrics, searchBar(), state.showFilters ? filterPanel() : null);
+    body.push(
       h("div", { class: "tabs" },
-        tabButton("films", t("tab_films")), tabButton("services", t("tab_services"))),
-      state.tab === "films" ? filmsView(visible, subs) : servicesView(subs));
+        tabButton("films", t("tab_films")), tabButton("swipe", t("tab_swipe")),
+        tabButton("services", t("tab_services"))),
+      state.tab === "films" ? filmsView(visible, subs)
+        : state.tab === "swipe" ? swipeView(visible, subs) : servicesView(subs));
   }
   body.push(h("footer", {}, t("footer")));
   mount(h("div", { class: "wrap" }, body));
@@ -584,7 +597,7 @@ function card(film, offers, subs) {
   const poster = a?.poster
     ? h("img", { class: "poster", src: a.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
     : h("div", { class: "poster empty" }, "🎬");
-  const body = [h("h3", {}, title, " ", h("small", {}, `(${film.year || "?"})`))];
+  const body = [h("h3", {}, title, " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film))];
   if (title !== film.name) body.push(h("div", { class: "caption" }, film.name));
   const mine = includedIn(film, subs);
   if (mine.length) body.push(h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })));
@@ -593,12 +606,7 @@ function card(film, offers, subs) {
   else if (!a.found) body.push(h("div", { class: "caption" }, t("not_found")));
   else if (!a.offers.length) body.push(h("div", { class: "caption" }, t("not_available")));
 
-  for (const type of OFFER_TYPES) {
-    const group = offers.filter((o) => o.type === type);
-    if (!group.length) continue;
-    body.push(h("div", { class: "type" }, t("offer_" + type)),
-      h("div", { class: "offers" }, group.map((o) => offerChip(o, type === "flatrate" && isSubscribed(o.provider, subs)))));
-  }
+  body.push(...offerChips(offers, subs));
   const hidden = (a?.offers?.length || 0) - offers.length;
   if (hidden > 0) body.push(h("div", { class: "caption" }, t("hidden_offers", { count: hidden })));
   const links = [];
@@ -611,6 +619,22 @@ function card(film, offers, subs) {
   return h("article", { class: "card" }, poster, h("div", { class: "body" }, body));
 }
 
+function ratingBadge(film) {
+  if (film.rating === null || film.rating === undefined) return null;
+  return h("span", { class: "rating", title: t("rating_title") }, " ★ " + film.rating.toFixed(1));
+}
+
+function offerChips(offers, subs) {
+  const out = [];
+  for (const type of OFFER_TYPES) {
+    const group = offers.filter((o) => o.type === type);
+    if (!group.length) continue;
+    out.push(h("div", { class: "type" }, t("offer_" + type)),
+      h("div", { class: "offers" }, group.map((o) => offerChip(o, type === "flatrate" && isSubscribed(o.provider, subs)))));
+  }
+  return out;
+}
+
 function offerChip(offer, mine) {
   const label = offer.provider + (offer.price !== null && offer.price !== undefined ? " · " + priceLabel(offer) : "");
   const tooltip = t("offer_on", { type: t("offer_" + offer.type), provider: offer.provider }) +
@@ -621,6 +645,187 @@ function offerChip(offer, mine) {
     ? h("a", { class: cls, href: offer.url, target: "_blank", rel: "noopener noreferrer", title: tooltip }, children)
     : h("span", { class: cls, title: tooltip }, children);
 }
+
+/* ------------------------------------------------------------------ swipe */
+function loadSwipe(id) {
+  try {
+    return JSON.parse(sessionStorage.getItem("w2s.swipe." + id)) || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveSwipe() {
+  const key = "w2s.swipe." + state.profile.id;
+  if (state.swipe) sessionStorage.setItem(key, JSON.stringify(state.swipe));
+  else sessionStorage.removeItem(key);
+}
+
+function shuffled(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function swipeAnswer(yes) {
+  const d = state.swipe;
+  if (!d || d.done || d.answers.length >= d.keys.length) return;
+  d.answers.push(yes);
+  saveSwipe();
+  render();
+}
+
+function swipeUndo() {
+  if (!state.swipe?.answers.length) return;
+  state.swipe.answers.pop();
+  state.swipe.done = false;
+  saveSwipe();
+  render();
+}
+
+function swipeReset() {
+  state.swipe = null;
+  saveSwipe();
+  render();
+}
+
+function swipeView(visible, subs) {
+  const byKey = new Map(films().map((f) => [f.key, f]));
+  const offersFor = (film) => {
+    const passing = (film.availability?.offers || []).filter((o) => offerPasses(o, state.filters, subs));
+    return passing.length ? passing : film.availability?.offers || [];
+  };
+  const d = state.swipe;
+  if (!d) {
+    return h("div", { class: "swipe-intro" },
+      h("p", {}, t("swipe_intro")),
+      h("p", { class: "note" }, t("swipe_hint")),
+      visible.length
+        ? h("button", {
+          class: "primary",
+          onclick: () => {
+            state.swipe = { keys: shuffled(visible.map((x) => x.film.key)), answers: [], done: false };
+            saveSwipe();
+            render();
+          },
+        }, t("swipe_start", { count: visible.length }))
+        : h("p", { class: "empty-state" }, t("swipe_empty")));
+  }
+  // films that left the watchlist since the deck was dealt count as "no"
+  while (d.answers.length < d.keys.length && !byKey.has(d.keys[d.answers.length])) d.answers.push(false);
+
+  if (d.done || d.answers.length >= d.keys.length) {
+    const chosen = d.keys.filter((k, i) => d.answers[i] && byKey.has(k)).map((k) => byKey.get(k));
+    const text = chosen.map((f) => {
+      const names = [...new Set(offersFor(f).map((o) => o.provider))];
+      return `${displayTitle(f)} (${f.year || "?"})` + (names.length ? " – " + names.join(", ") : "");
+    }).join("\n");
+    const area = h("textarea", { readonly: true, rows: Math.min(10, chosen.length + 1) });
+    area.value = text;
+    return h("div", { class: "swipe-result" },
+      h("h2", {}, chosen.length ? t("swipe_result", { count: chosen.length }) : t("swipe_result_none")),
+      chosen.map((f) => h("div", { class: "result-row" },
+        f.availability?.poster
+          ? h("img", { src: f.availability.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+          : h("div", { class: "thumb" }, "🎬"),
+        h("div", {}, h("h3", {}, displayTitle(f), " ", h("small", {}, `(${f.year || "?"})`), ratingBadge(f)),
+          ...offerChips(offersFor(f), subs)))),
+      chosen.length ? h("details", {}, h("summary", {}, t("swipe_copy")), area) : null,
+      h("div", { class: "row-buttons" },
+        h("button", { onclick: swipeUndo }, t("swipe_undo")),
+        h("button", { class: "primary", onclick: swipeReset }, t("swipe_restart"))));
+  }
+
+  const film = byKey.get(d.keys[d.answers.length]);
+  const a = film.availability;
+  const mine = includedIn(film, subs);
+  const cardEl = h("article", { class: "swipe-card" },
+    h("div", { class: "stamp yes" }, t("swipe_yes")),
+    h("div", { class: "stamp no" }, t("swipe_no")),
+    a?.poster
+      ? h("img", { class: "poster", src: a.poster, alt: "", draggable: "false", referrerpolicy: "no-referrer" })
+      : h("div", { class: "poster empty" }, "🎬"),
+    h("div", { class: "body" },
+      h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film)),
+      mine.length ? h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })) : null,
+      ...offerChips(offersFor(film), subs)));
+  enableDrag(cardEl);
+  const done = d.answers.length;
+  return h("div", { class: "swipe" },
+    h("div", { class: "note" }, t("swipe_progress", { done: done + 1, total: d.keys.length })),
+    h("div", { class: "progress" }, h("div", { style: `width:${(100 * done) / d.keys.length}%` })),
+    cardEl,
+    h("div", { class: "swipe-buttons" },
+      h("button", { class: "no", onclick: () => fling(cardEl, false) }, t("swipe_no")),
+      h("button", { onclick: swipeUndo, disabled: !done }, t("swipe_undo")),
+      h("button", { class: "yes", onclick: () => fling(cardEl, true) }, t("swipe_yes"))),
+    h("div", { class: "row-buttons" },
+      h("button", { onclick: () => { d.done = true; saveSwipe(); render(); } }, t("swipe_finish")),
+      h("button", { onclick: swipeReset }, t("swipe_restart"))));
+}
+
+/** Throw the card off screen, then record the answer. */
+function fling(cardEl, yes) {
+  if (cardEl.dataset.flung) return;
+  cardEl.dataset.flung = "1";
+  cardEl.classList.add("flying", yes ? "show-yes" : "show-no");
+  cardEl.style.transform = `translateX(${yes ? 120 : -120}vw) rotate(${yes ? 25 : -25}deg)`;
+  setTimeout(() => swipeAnswer(yes), 220);
+}
+
+/** Drag the card sideways with a finger or the mouse; far enough means yes/no. */
+function enableDrag(cardEl) {
+  let startX = null;
+  let startY = 0;
+  let dx = 0;
+  let dragging = false;
+  cardEl.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    startX = e.clientX;
+    startY = e.clientY;
+    dx = 0;
+    dragging = false;
+  });
+  cardEl.addEventListener("pointermove", (e) => {
+    if (startX === null) return;
+    dx = e.clientX - startX;
+    if (!dragging) {
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(e.clientY - startY)) return; // a tap or a scroll
+      dragging = true;
+      cardEl.setPointerCapture(e.pointerId);
+    }
+    cardEl.style.transform = `translateX(${dx}px) rotate(${dx / 18}deg)`;
+    cardEl.classList.toggle("show-yes", dx > 40);
+    cardEl.classList.toggle("show-no", dx < -40);
+  });
+  const end = () => {
+    if (startX === null) return;
+    startX = null;
+    if (!dragging) return;
+    const limit = Math.min(120, cardEl.offsetWidth / 3);
+    if (Math.abs(dx) > limit) return fling(cardEl, dx > 0);
+    cardEl.classList.remove("show-yes", "show-no");
+    cardEl.style.transform = "";
+  };
+  cardEl.addEventListener("pointerup", end);
+  cardEl.addEventListener("pointercancel", end);
+  // a drag that ends on a link must not open it
+  cardEl.addEventListener("click", (e) => { if (dragging) e.preventDefault(); }, true);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (state.tab !== "swipe" || !state.swipe || state.swipe.done || !state.profile) return;
+  if (document.getElementById("dialog")?.open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  const cardEl = document.querySelector(".swipe-card");
+  if (e.key === "ArrowRight" && cardEl) fling(cardEl, true);
+  else if (e.key === "ArrowLeft" && cardEl) fling(cardEl, false);
+  else if (e.key === "Backspace" || e.key === "z") swipeUndo();
+  else return;
+  e.preventDefault();
+});
 
 function pager(pages) {
   const go = (page) => { state.page = page; render(); window.scrollTo({ top: 0 }); };
@@ -789,7 +994,17 @@ function settingsContent(redraw, close) {
         }
       },
     }, t("sync_button")),
-    s.last_sync ? h("p", { class: "note" }, t("last_sync", { when: formatDate(s.last_sync), user: s.letterboxd_user })) : null);
+    s.last_sync ? h("p", { class: "note" }, t("last_sync", { when: formatDate(s.last_sync), user: s.letterboxd_user })) : null,
+    h("label", { class: "switch" },
+      h("input", {
+        type: "checkbox", checked: s.show_ratings && s.letterboxd_tos_ack, disabled: !s.letterboxd_tos_ack,
+        onchange: async (e) => {
+          await save({ show_ratings: e.target.checked });
+          await reloadProfile(); // ratings come and go with the setting
+          watchStatus(await api("GET", `/profiles/${p.id}/status`));
+        },
+      }), t("lb_ratings")),
+    h("p", { class: "note" }, s.letterboxd_tos_ack ? t("lb_ratings_help") : t("lb_ratings_need_ack")));
 
   // CSV upload
   const file = h("input", { type: "file", accept: ".csv,text/csv" });
