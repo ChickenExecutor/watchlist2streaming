@@ -55,6 +55,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "my_subscriptions": "My subscriptions",
         "services_i_pay_for": "Services I pay for",
         "services_i_pay_for_help": "Saved on this computer. Films included in them are marked green.",
+        "simplify_services": "Simplify services",
+        "simplify_services_help": (
+            "Group services by where you pay: all Amazon Channels become 'Amazon Channels', all Apple TV "
+            "Channels become 'Apple TV Channels', and ad or basic tiers count as the main service "
+            "(e.g. 'Netflix basic with Ads' → 'Netflix')."
+        ),
         "filters": "Filters",
         "search": "🔎 Search film",
         "search_placeholder": "Title or year",
@@ -174,6 +180,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "services_i_pay_for": "Dienste, die ich abonniert habe",
         "services_i_pay_for_help": (
             "Wird auf diesem Computer gespeichert. Filme, die darin enthalten sind, werden grün markiert."
+        ),
+        "simplify_services": "Dienste zusammenfassen",
+        "simplify_services_help": (
+            "Dienste danach gruppieren, wo du bezahlst: alle Amazon Channels werden zu „Amazon Channels“, "
+            "alle Apple TV Channels zu „Apple TV Channels“, und Tarife mit Werbung oder Basis-Tarife zählen "
+            "zum Hauptdienst (z. B. „Netflix basic with Ads“ → „Netflix“)."
         ),
         "filters": "Filter",
         "search": "🔎 Film suchen",

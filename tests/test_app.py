@@ -53,7 +53,7 @@ def test_app_lists_films_and_filters(app, tmp_path):
     app.text_input(key="search").input("").run()
     # Subscribe to Netflix, then show only films on my subscriptions
     app.sidebar.multiselect[0].set_value(["Netflix"]).run()
-    app.sidebar.toggle[0].set_value(True).run()
+    app.toggle(key="subscriptions_only").set_value(True).run()
     assert not app.exception
     assert {m.label: m.value for m in app.metric}["Shown"] == "1"
     assert {m.label: m.value for m in app.metric}["In my subscriptions"] == "1"
@@ -142,3 +142,35 @@ def test_films_per_page(app, tmp_path):
     assert not app.exception
     assert not app.number_input
     assert '"page_size": 0' in (tmp_path / "settings.json").read_text()
+
+
+def test_simplify_services_groups_channels(tmp_path, monkeypatch):
+    class ChannelBackend(FakeBackend):
+        def lookup(self, title, year):
+            offers = [Offer("Paramount Plus Amazon Channel", "flatrate"), Offer("MGM Plus Amazon Channel", "flatrate")]
+            return Availability(found=True, title=title, year=year, offers=offers)
+
+    monkeypatch.setenv("W2S_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(backends, "make_backend", lambda *a, **k: ChannelBackend())
+    shutil.copy(SAMPLE_CSV, tmp_path / "watchlist.csv")
+    (tmp_path / "settings.json").write_text('{"subscriptions": ["MGM Plus Amazon Channel"]}')
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30)
+    app.run()
+    assert set(app.multiselect(key="provider_filter").options) == {
+        "MGM Plus Amazon Channel", "Paramount Plus Amazon Channel"}
+
+    app.toggle(key="simplify_services").set_value(True).run()
+    assert not app.exception
+    assert app.multiselect(key="provider_filter").options == ["Amazon Channels"]
+    # the single-channel subscription shows as the group
+    assert app.multiselect(key="subscriptions").value == ["Amazon Channels"]
+    assert {m.label: m.value for m in app.metric}["In my subscriptions"] == "7"
+    assert '"simplify_services": true' in (tmp_path / "settings.json").read_text()
+
+    # removing the group removes the channels it stands for
+    app.multiselect(key="subscriptions").set_value([]).run()
+    assert '"subscriptions": []' in (tmp_path / "settings.json").read_text()
+
+    app.toggle(key="simplify_services").set_value(False).run()
+    assert not app.exception
+    assert len(app.multiselect(key="provider_filter").options) == 2

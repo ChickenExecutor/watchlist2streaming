@@ -6,6 +6,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 
+from .grouping import subscribed
 from .models import Availability, Offer, WatchlistEntry
 
 SHOW_MATCHING = "matching"  # films with at least one offer that passes the filters
@@ -50,7 +51,7 @@ def offer_passes(offer: Offer, f: Filters) -> bool:
         return False
     if f.providers and offer.provider not in f.providers:
         return False
-    if f.subscriptions_only and offer.provider not in f.subscriptions:
+    if f.subscriptions_only and not subscribed(offer.provider, f.subscriptions):
         return False
     return True
 
@@ -76,7 +77,11 @@ def apply_filters(rows: list[Row], f: Filters) -> list[tuple[Row, list[Offer]]]:
 def included_in_subscription(row: Row, subscriptions: set[str]) -> list[str]:
     """Services from `subscriptions` where the film streams at no extra cost."""
     return sorted(
-        {o.provider for o in row.availability.offers if o.type == "flatrate" and o.provider in subscriptions}
+        {
+            o.provider
+            for o in row.availability.offers
+            if o.type == "flatrate" and subscribed(o.provider, subscriptions)
+        }
     )
 
 
