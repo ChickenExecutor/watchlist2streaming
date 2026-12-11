@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+# your watchlist, subscriptions and the lookup cache stay local
+data/
+.streamlit/secrets.toml

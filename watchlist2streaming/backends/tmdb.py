@@ -1,0 +1,107 @@
+"""TMDB backend: official API, free key, watch-provider data supplied by JustWatch.
+
+TMDB tells which services offer a film per country, but not prices or
+direct links to the services. Get a key at https://www.themoviedb.org/settings/api
+(either the v3 "API Key" or the v4 "Read Access Token" works).
+"""
+
+from __future__ import annotations
+
+import requests
+
+from ..models import Availability, Offer, dedupe_offers
+from .base import Candidate, new_session, pick_best, request_with_retry
+
+API = "https://api.themoviedb.org/3"
+IMAGES = "https://image.tmdb.org/t/p"
+TMDB_TYPES = ("flatrate", "free", "ads", "rent", "buy")
+
+
+def _year(date_str: str | None) -> int | None:
+    try:
+        return int((date_str or "")[:4])
+    except ValueError:
+        return None
+
+
+class TMDBBackend:
+    id = "tmdb"
+
+    def __init__(
+        self,
+        api_key: str,
+        country: str = "DE",
+        language: str = "en-US",
+        session: requests.Session | None = None,
+    ) -> None:
+        if not api_key:
+            raise ValueError("A TMDB API key or read access token is required")
+        self.country = country
+        self.language = language
+        self.session = session or new_session()
+        self._params: dict[str, str] = {}
+        if api_key.startswith("eyJ"):  # v4 read access token (a JWT)
+            self.session.headers["Authorization"] = f"Bearer {api_key}"
+        else:
+            self._params["api_key"] = api_key
+
+    def _get(self, path: str, **params: object) -> dict:
+        response = request_with_retry(
+            self.session, "GET", f"{API}{path}", params={**self._params, **params}
+        )
+        return response.json()
+
+    def _search(self, title: str, year: int | None) -> list[Candidate]:
+        attempts = [{"primary_release_year": year}] if year else []
+        attempts.append({})  # fall back to a search without year
+        for extra in attempts:
+            data = self._get(
+                "/search/movie",
+                query=title,
+                language=self.language,
+                include_adult="false",
+                **extra,
+            )
+            results = data.get("results") or []
+            if results:
+                return [
+                    Candidate(
+                        titles=[r.get("title", ""), r.get("original_title", "")],
+                        year=_year(r.get("release_date")),
+                        payload=r,
+                        rank=i,
+                    )
+                    for i, r in enumerate(results[:10])
+                ]
+        return []
+
+    def lookup(self, title: str, year: int | None) -> Availability:
+        best = pick_best(self._search(title, year), title, year)
+        if best is None:
+            return Availability.not_found()
+        movie = best.payload
+
+        data = self._get(f"/movie/{movie['id']}/watch/providers")
+        region = (data.get("results") or {}).get(self.country) or {}
+
+        offers: list[Offer] = []
+        for offer_type in TMDB_TYPES:
+            for p in region.get(offer_type) or []:
+                offers.append(
+                    Offer(
+                        provider=p.get("provider_name", "?"),
+                        type=offer_type,
+                        logo=f"{IMAGES}/w92{p['logo_path']}" if p.get("logo_path") else None,
+                        url=region.get("link"),
+                    )
+                )
+
+        poster = movie.get("poster_path")
+        return Availability(
+            found=True,
+            title=movie.get("title"),
+            year=best.year,
+            poster=f"{IMAGES}/w342{poster}" if poster else None,
+            link=region.get("link") or f"https://www.themoviedb.org/movie/{movie['id']}",
+            offers=dedupe_offers(offers),
+        )

@@ -1,0 +1,15 @@
+[project]
+name = "watchlist2streaming"
+version = "0.1.0"
+description = "Show where the films on a Letterboxd watchlist stream, rent or sell in Germany."
+requires-python = ">=3.10"
+dependencies = ["streamlit>=1.50", "requests>=2.31"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["watchlist2streaming", "watchlist2streaming.backends"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
