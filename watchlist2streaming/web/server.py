@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import socket
 import time
 from dataclasses import asdict
 from http import HTTPStatus
@@ -281,11 +282,25 @@ def make_server(app: App, host: str, port: int) -> ThreadingHTTPServer:
     return server
 
 
+def lan_address() -> str | None:
+    """This computer's address in the local network (no data is sent)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 80))  # reserved test address; only picks the outgoing interface
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Lightweight watchlist2streaming web server")
     parser.add_argument("--host", default=os.environ.get("W2S_HOST", "0.0.0.0"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("W2S_PORT", "8080")))
-    parser.add_argument("--data-dir", default=os.environ.get("W2S_DATA_DIR", "data-lite"))
+    parser.add_argument(
+        "--data-dir",
+        default=os.environ.get("W2S_DATA_DIR", str(Path(__file__).resolve().parents[2] / "data-lite")),
+        help="Where profiles and the cache are stored (default: data-lite/ in the project folder)",
+    )
     parser.add_argument(
         "--refresh-hour",
         type=int,
@@ -319,10 +334,11 @@ def main(argv: list[str] | None = None) -> None:
             jobs.enqueue(profile.id)
 
     server = make_server(app, args.host, args.port)
-    log.info(
-        "Serving on http://%s:%s (data: %s, password %s)",
-        args.host, args.port, data_dir.resolve(), "on" if password else "off",
-    )
+    log.info("Data: %s, password %s", data_dir.resolve(), "on" if password else "off")
+    log.info("Open http://localhost:%s on this computer", args.port)
+    ip = lan_address()
+    if ip and args.host in ("0.0.0.0", ""):
+        log.info("Open http://%s:%s on phones in the same network", ip, args.port)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

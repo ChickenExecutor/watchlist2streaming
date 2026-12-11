@@ -265,6 +265,15 @@ function renderStatus() {
   else text = state.profile.films.length ? t("status_never") : "";
   const children = [text];
   if (s.warning) children.push(h("div", { class: "status error" }, t("sync_failed", { error: s.warning })));
+  const failed = state.profile.films.filter((f) => f.availability?.error).length;
+  if (failed && !["queued", "running"].includes(s.state)) {
+    // Failed lookups aren't cached, so a normal refresh retries just those films.
+    children.push(h("div", { class: "status error" }, t("lookup_errors_lite", { count: failed }), " ",
+      h("button", {
+        class: "inline-btn",
+        onclick: async () => watchStatus(await api("POST", `/profiles/${state.profile.id}/refresh`, {})),
+      }, t("retry"))));
+  }
   if (s.state === "running" && s.total) {
     children.push(h("div", { class: "progress" }, h("div", { style: `width:${(100 * (s.done || 0)) / s.total}%` })));
   }

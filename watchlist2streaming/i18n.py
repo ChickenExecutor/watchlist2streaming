@@ -149,6 +149,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "saved": "Saved.",
         "add_service_placeholder": "Add a service…",
         "subscriptions_help_lite": "Saved in your profile. Films included in them are marked green.",
+        "lookup_errors_lite": "⚠️ {count} lookup(s) failed.",
+        "retry": "Retry",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -293,6 +295,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "saved": "Gespeichert.",
         "add_service_placeholder": "Dienst hinzufügen…",
         "subscriptions_help_lite": "Wird in deinem Profil gespeichert. Filme, die darin enthalten sind, werden grün markiert.",
+        "lookup_errors_lite": "⚠️ {count} Abfrage(n) fehlgeschlagen.",
+        "retry": "Erneut versuchen",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

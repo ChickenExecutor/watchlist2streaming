@@ -7,3 +7,4 @@ venv/
 data/
 .streamlit/secrets.toml
 data-lite/
+w2s.env

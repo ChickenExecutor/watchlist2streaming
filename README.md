@@ -29,8 +29,8 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
 | Profiles | one | one per person, optional password |
 | Updates | when you open it | nightly in the background, or on demand |
 
-The lightweight version is described in [docs/raspberry-pi.md](docs/raspberry-pi.md). To try it
-on any computer:
+The lightweight version runs on a Raspberry Pi ([docs/raspberry-pi.md](docs/raspberry-pi.md)) or
+on your desktop ([docs/desktop.md](docs/desktop.md)). Quick try on any computer:
 
 ```bash
 pip install -r requirements-lite.txt
@@ -107,6 +107,7 @@ watchlist2streaming/
   web/                          lightweight version: server.py (HTTP + JSON API), jobs.py
                                 (background refreshes), store.py (profiles), static/ (web page)
 deploy/pi/                      Raspberry Pi install script and systemd service
+deploy/desktop/                 start scripts for Windows / macOS / Linux
 tests/                          pytest suite (no network needed)
 ```
 
