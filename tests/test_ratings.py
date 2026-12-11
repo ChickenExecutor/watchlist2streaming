@@ -79,6 +79,12 @@ def test_fetch_ratings_uses_cache_and_histogram(tmp_path):
     assert again == ratings
     assert session.calls == []
 
+    stale = RatingCache(tmp_path / "ratings.json", ttl=-1)
+    assert stale.get("https://boxd.it/a") == (False, None)  # too old: fetch again
+    assert stale.peek("https://boxd.it/a") == (True, Rating(4.31, 1234567))  # but still shown
+    assert stale.peek("https://boxd.it/c") == (True, None)
+    assert stale.peek("https://boxd.it/zzz") == (False, None)
+
 
 def test_fetch_ratings_stops_when_blocked(tmp_path):
     def handler(method, url, kwargs):
