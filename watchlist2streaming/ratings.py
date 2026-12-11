@@ -103,6 +103,15 @@ class RatingCache:
         value = item.get("v")
         return True, (Rating(value, item.get("n")) if value is not None else None)
 
+    def peek(self, url: str) -> tuple[bool, Rating | None]:
+        """(known at all, rating), however old: for showing, not for deciding what to fetch."""
+        with self._lock:
+            item = self._data.get(url)
+        if not item:
+            return False, None
+        value = item.get("v")
+        return True, (Rating(value, item.get("n")) if value is not None else None)
+
     def set(self, url: str, rating: Rating | None) -> None:
         with self._lock:
             self._data[url] = {
