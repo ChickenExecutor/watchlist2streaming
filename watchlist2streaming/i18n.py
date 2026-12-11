@@ -9,7 +9,7 @@ DEFAULT_LANGUAGE = "en"
 
 STRINGS: dict[str, dict[str, str]] = {
     "en": {
-        "page_title": "Where can I watch my watchlist? 🇩🇪",
+        "page_title": "Where can I watch my watchlist?",
         "language": "🌐 Language",
         # watchlist / sync
         "watchlist": "🎬 Watchlist",
