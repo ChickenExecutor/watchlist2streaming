@@ -1,4 +1,4 @@
-# watchlist2streaming 🎬🇩🇪
+# watchlist2streaming 
 
 Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every film, which services in
 **Germany** let you stream it with a subscription, watch it free, rent it or buy it.
