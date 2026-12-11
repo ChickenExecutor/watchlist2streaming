@@ -17,6 +17,7 @@ class Settings:
     language: str = "en"
     page_size: int = 24  # films per page in the card view; 0 = all
     simplify_services: bool = False  # group channels/ad tiers, see grouping.py
+    show_ratings: bool = True  # Letterboxd ratings (only fetched after letterboxd_tos_ack)
 
     @classmethod
     def load(cls, path: str | Path) -> "Settings":

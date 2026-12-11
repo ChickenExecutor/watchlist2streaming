@@ -19,7 +19,12 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
   *Amazon Channels*, all Apple TV Channels become *Apple TV Channels*, and ad or basic tiers count as
   the main service.
 - **My subscriptions** are saved locally, and films included in them are marked green.
-- **Three views**: poster cards (12 / 24 / 48 / 96 / all per page), a sortable table, and a *Services* view that counts how many of
+- **Letterboxd ratings** (optional): each film's average rating (★ 3.9) on the cards, in the table
+  and as a sort order. Read from each film's Letterboxd page and cached for a week; only after you
+  confirm the Letterboxd Terms of Use notice.
+- **Swipe**: go through the films the current filters show one at a time, say yes or no, and get a
+  list of the films you'd watch. Nothing is saved.
+- **Views**: poster cards (12 / 24 / 48 / 96 / all per page), a sortable table, and a *Services* view that counts how many of
   your watchlist films each service carries (useful for picking a subscription).
 - Results are cached for 24 h in `data/cache.json`. Use **Refresh availability** to fetch them again.
 
@@ -87,6 +92,8 @@ watchlist2streaming/
   service.py                    parallel, cached lookups
   cache.py, settings.py         local JSON storage
   filters.py                    search / filter logic used by the GUI
+  ratings.py                    Letterboxd average ratings (cached for a week)
+  swipe.py                      the swipe deck
   i18n.py                       English and German interface texts
 tests/                          pytest suite (no network needed)
 ```

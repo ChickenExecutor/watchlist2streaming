@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from watchlist2streaming import backends, letterboxd
+from watchlist2streaming import backends, letterboxd, ratings
 from watchlist2streaming.models import Availability, Offer
 
 from .conftest import ROOT, SAMPLE_CSV
@@ -30,6 +30,11 @@ class FakeBackend:
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv("W2S_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(backends, "make_backend", lambda *a, language="en", **k: FakeBackend(language))
+    # no network: Se7en is rated 4.3, every other film 3.1
+    monkeypatch.setattr(
+        ratings, "fetch_rating",
+        lambda session, url: ratings.Rating(4.31 if url.endswith("29zs") else 3.1, 10),
+    )
     return AppTest.from_file(str(ROOT / "app.py"), default_timeout=30)
 
 
@@ -174,3 +179,44 @@ def test_simplify_services_groups_channels(tmp_path, monkeypatch):
     app.toggle(key="simplify_services").set_value(False).run()
     assert not app.exception
     assert len(app.multiselect(key="provider_filter").options) == 2
+
+
+def test_letterboxd_ratings_need_consent(app, tmp_path):
+    shutil.copy(SAMPLE_CSV, tmp_path / "watchlist.csv")
+    app.run()
+    assert not app.exception
+    assert app.toggle(key="show_ratings").disabled
+    assert not (tmp_path / "ratings.json").exists()
+
+    app.sidebar.checkbox(key="tos_ack").check().run()
+    assert not app.exception
+    assert (tmp_path / "ratings.json").exists()
+    app.selectbox(key="sort").set_value("rating").run()
+    first_card = [m.value for m in app.markdown if "★" in m.value][0]
+    assert "Se7en" in first_card and "★ 4.3" in first_card
+
+    app.toggle(key="show_ratings").set_value(False).run()
+    assert not [m.value for m in app.markdown if "★" in m.value]
+    assert '"show_ratings": false' in (tmp_path / "settings.json").read_text()
+
+
+def test_swipe_through_filtered_films(app, tmp_path):
+    shutil.copy(SAMPLE_CSV, tmp_path / "watchlist.csv")
+    app.run()
+    app.text_input(key="search").input("s").run()  # 5 films with an "s"
+    shown = {m.label: m.value for m in app.metric}["Shown"]
+    app.button_group(key="view").set_value("swipe").run()
+    app.button(key="swipe_start").click().run()
+    assert not app.exception
+    seen = []
+    answers = [True, False, True]
+    for yes in answers:
+        seen.append(next(m.value for m in app.markdown if m.value.startswith("### ")))
+        app.button(key="swipe_yes" if yes else "swipe_no").click().run()
+    app.button(key="swipe_undo").click().run()  # take back the last "yes"
+    app.button(key="swipe_finish").click().run()
+    assert not app.exception
+    assert app.subheader[0].value == "You'd watch 1 film(s):"
+    assert seen[0].split("### ")[1].split(" (")[0] in app.code[0].value
+    app.button(key="swipe_restart").click().run()
+    assert app.button(key="swipe_start").label == f"Start ({shown} films)"
