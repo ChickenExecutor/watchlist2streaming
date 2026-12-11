@@ -106,6 +106,11 @@ Then run `systemctl --user enable --now watchlist2streaming`.
 
 - Phones can only reach it while the computer is on and awake. If the computer goes to sleep,
   the page stops loading until it wakes up.
-- To use it away from home, see the Tailscale section in [raspberry-pi.md](raspberry-pi.md).
-  It works the same way for a desktop.
+- To use it away from home, see "Access from outside your home" in
+  [raspberry-pi.md](raspberry-pi.md). It works the same way on a desktop:
+  - Linux/macOS: `deploy/funnel.sh on` (reads the port and password from `w2s.env`).
+  - Windows: `tailscale funnel --bg 8080` in a terminal; `tailscale funnel reset` to stop.
+  Set `W2S_PASSWORD` in `w2s.env` before publishing, and keep the computer awake.
+- Forgot a profile password: stop the server, then run
+  `python -m watchlist2streaming.web --reset-password "Name"` in the project folder.
 - Updating: `git pull` in the project folder, then restart the server.

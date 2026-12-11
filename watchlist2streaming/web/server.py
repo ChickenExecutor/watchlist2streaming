@@ -14,7 +14,9 @@ import json
 import logging
 import os
 import re
+import secrets
 import socket
+import threading
 import time
 from dataclasses import asdict
 from http import HTTPStatus
@@ -28,7 +30,8 @@ from ..cache import AvailabilityCache
 from ..i18n import LANGUAGES, STRINGS
 from ..watchlist import WatchlistError
 from .jobs import JobRunner, needs_refresh
-from .store import ProfileError, ProfileStore
+from ..grouping import group_provider
+from .store import Profile, ProfileError, ProfileStore
 
 log = logging.getLogger("watchlist2streaming.web")
 
@@ -42,7 +45,57 @@ STATIC_FILES = {
 }
 MAX_BODY = 2 * 1024 * 1024  # watchlist CSVs are a few KB
 COOKIE = "w2s_auth"
-SETTABLE = {"subscriptions", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size"}
+PROFILE_COOKIE_DAYS = 90
+SETTABLE = {
+    "subscriptions", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size",
+    "simplify_services",
+}
+
+
+class Throttle:
+    """Slows down password guessing: after MAX_FAILURES wrong passwords within
+    WINDOW seconds, further attempts for that key are refused for a while."""
+
+    MAX_FAILURES = 10
+    WINDOW = 15 * 60
+
+    def __init__(self) -> None:
+        self._failures: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def retry_after(self, key: str) -> int:
+        """Seconds until the next attempt is allowed (0 = now)."""
+        now = time.time()
+        with self._lock:
+            recent = [t for t in self._failures.get(key, []) if now - t < self.WINDOW]
+            self._failures[key] = recent
+            if len(recent) < self.MAX_FAILURES:
+                return 0
+            return int(self.WINDOW - (now - recent[0])) + 1
+
+    def fail(self, key: str) -> None:
+        with self._lock:
+            self._failures.setdefault(key, []).append(time.time())
+        time.sleep(1)  # also slows down guessing in between
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._failures.pop(key, None)
+
+
+def load_secret(path: Path) -> bytes:
+    """A random key, created once per installation, that signs login cookies."""
+    try:
+        return bytes.fromhex(path.read_text().strip())
+    except (OSError, ValueError):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        key = secrets.token_bytes(32)
+        path.write_text(key.hex())
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        return key
 
 
 class App:
@@ -59,6 +112,8 @@ class App:
     ) -> None:
         self.data_dir = Path(data_dir)
         self.store = ProfileStore(self.data_dir)
+        self.secret = load_secret(self.data_dir / "secret.key")
+        self.throttle = Throttle()
         self.password = password
         self.tmdb_key = tmdb_key
         self.jobs = jobs or JobRunner(
@@ -69,15 +124,40 @@ class App:
         )
 
     # ------------------------------------------------------------- auth
+    def _sign(self, message: str) -> str:
+        return hmac.new(self.secret, message.encode(), hashlib.sha256).hexdigest()
+
     def token(self) -> str:
-        return hmac.new(self.password.encode(), b"watchlist2streaming", hashlib.sha256).hexdigest()
+        return self._sign("site:" + self.password)
+
+    @staticmethod
+    def _cookie_value(cookie_header: str | None, name: str) -> str:
+        cookie = SimpleCookie()
+        try:
+            cookie.load(cookie_header or "")
+        except Exception:
+            return ""
+        return cookie[name].value if name in cookie else ""
 
     def is_authenticated(self, cookie_header: str | None) -> bool:
         if not self.password:
             return True
-        cookie = SimpleCookie(cookie_header or "")
-        value = cookie[COOKIE].value if COOKIE in cookie else ""
-        return hmac.compare_digest(value, self.token())
+        return hmac.compare_digest(self._cookie_value(cookie_header, COOKIE), self.token())
+
+    # Profile cookies are signed with the profile's password hash, so changing
+    # the password logs out every other device.
+    @staticmethod
+    def profile_cookie_name(profile_id: str) -> str:
+        return "w2s_p_" + profile_id
+
+    def profile_token(self, profile: Profile) -> str:
+        return self._sign(f"profile:{profile.id}:{profile.password_hash()}")
+
+    def profile_unlocked(self, profile: Profile, cookie_header: str | None) -> bool:
+        if not profile.has_password():
+            return True  # created before passwords existed: the page asks to set one
+        value = self._cookie_value(cookie_header, self.profile_cookie_name(profile.id))
+        return hmac.compare_digest(value, self.profile_token(profile))
 
     def check_password(self, password: str) -> bool:
         return bool(self.password) and hmac.compare_digest(password.encode(), self.password.encode())
@@ -98,6 +178,12 @@ class App:
         settings = profile.settings()
         results = profile.results()
         stored = results.get("films") or {}
+        groups: dict[str, str] = {}
+        for availability in stored.values():
+            for offer in (availability or {}).get("offers") or []:
+                groups[offer["provider"]] = group_provider(offer["provider"])
+        for name in settings.subscriptions:
+            groups[name] = group_provider(name)
         films = []
         for e in profile.entries():
             availability = stored.get(e.key)
@@ -114,7 +200,9 @@ class App:
         return {
             "id": profile.id,
             "name": profile.name,
+            "has_password": profile.has_password(),
             "settings": asdict(settings),
+            "provider_groups": groups,
             "films": films,
             "refreshed_at": results.get("refreshed_at"),
             "status": self.jobs.status(profile.id),
@@ -136,7 +224,7 @@ class App:
                 value = str(value).strip().lstrip("@")
                 if value and not re.match(r"^[A-Za-z0-9_]{1,40}$", value):
                     raise ProfileError("That doesn't look like a Letterboxd username.")
-            elif key == "letterboxd_tos_ack":
+            elif key in ("letterboxd_tos_ack", "simplify_services"):
                 value = bool(value)
             elif key == "page_size":
                 value = int(value) if int(value) in (12, 24, 48, 96, 0) else 24
@@ -162,6 +250,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; "
+            "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        )
         for key, value in (headers or {}).items():
             self.send_header(key, value)
         self.end_headers()
@@ -172,8 +266,23 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(data, ensure_ascii=False).encode()
         self._send(status, body, "application/json; charset=utf-8", headers)
 
-    def _error(self, status: int, message: str) -> None:
-        self._json({"error": message}, status)
+    def _error(self, status: int, message: str, **extra: object) -> None:
+        self._json({"error": message, **extra}, status)
+
+    def _cookie(self, name: str, value: str, max_age: int) -> str:
+        cookie = f"{name}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax"
+        # Behind Tailscale Funnel (or another HTTPS proxy) the browser talks HTTPS.
+        if self.headers.get("X-Forwarded-Proto", "").lower() == "https":
+            cookie += "; Secure"
+        return cookie
+
+    def _too_many(self, key: str) -> bool:
+        wait = self.app.throttle.retry_after(key)
+        if wait:
+            minutes = max(1, round(wait / 60))
+            self._error(429, f"Too many wrong passwords. Try again in {minutes} min.", retry_after=wait)
+            return True
+        return False
 
     def _body(self) -> bytes:
         length = int(self.headers.get("Content-Length") or 0)
@@ -229,12 +338,14 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and path == "/i18n":
             return self._json(STRINGS)
         if method == "POST" and path == "/login":
+            if self._too_many("site"):
+                return None
             password = str(self._json_body().get("password", ""))
             if not app.check_password(password):
-                time.sleep(1)  # slow down guessing
+                app.throttle.fail("site")
                 return self._error(403, "Wrong password")
-            cookie = f"{COOKIE}={app.token()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"
-            return self._json({"ok": True}, headers={"Set-Cookie": cookie})
+            app.throttle.reset("site")
+            return self._json({"ok": True}, headers={"Set-Cookie": self._cookie(COOKIE, app.token(), 31536000)})
 
         if not authenticated:
             return self._error(401, "Login required")
@@ -243,13 +354,48 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET":
                 return self._json(app.store.list())
             if method == "POST":
-                profile = app.store.create(str(self._json_body().get("name", "")))
-                return self._json({"id": profile.id, "name": profile.name}, 201)
+                body = self._json_body()
+                profile = app.store.create(str(body.get("name", "")), body.get("password", ""))
+                cookie = self._cookie(
+                    app.profile_cookie_name(profile.id), app.profile_token(profile), PROFILE_COOKIE_DAYS * 86400
+                )
+                return self._json({"id": profile.id, "name": profile.name}, 201, headers={"Set-Cookie": cookie})
 
         m = re.fullmatch(r"/profiles/([a-z0-9-]{1,40})(/[a-z]+)?", path)
         if not m:
             return self._error(404, "Not found")
         pid, action = m.group(1), m.group(2) or ""
+        profile = app.store.get(pid)
+        cookie_name = app.profile_cookie_name(pid)
+
+        if method == "POST" and action == "/unlock":
+            key = "profile:" + pid
+            if self._too_many(key):
+                return None
+            if not profile.check_password(str(self._json_body().get("password", ""))):
+                app.throttle.fail(key)
+                return self._error(403, "Wrong password")
+            app.throttle.reset(key)
+            cookie = self._cookie(cookie_name, app.profile_token(profile), PROFILE_COOKIE_DAYS * 86400)
+            return self._json({"ok": True}, headers={"Set-Cookie": cookie})
+
+        if not app.profile_unlocked(profile, self.headers.get("Cookie")):
+            return self._error(403, "Profile locked", locked=True)
+
+        if method == "POST" and action == "/lock":
+            return self._json({"ok": True}, headers={"Set-Cookie": self._cookie(cookie_name, "", 0)})
+        if method == "PUT" and action == "/password":
+            body = self._json_body()
+            if profile.has_password():
+                key = "profile:" + pid
+                if self._too_many(key):
+                    return None
+                if not profile.check_password(str(body.get("current", ""))):
+                    app.throttle.fail(key)
+                    return self._error(403, "Wrong password")
+            profile.set_password(body.get("new", ""))
+            cookie = self._cookie(cookie_name, app.profile_token(profile), PROFILE_COOKIE_DAYS * 86400)
+            return self._json({"ok": True}, headers={"Set-Cookie": cookie})
 
         if method == "GET" and action == "":
             return self._json(app.profile_view(pid))
@@ -316,6 +462,24 @@ def lan_address() -> str | None:
         return None
 
 
+def reset_password(data_dir: Path, name: str) -> None:
+    import getpass
+    import sys
+
+    try:
+        profile = ProfileStore(data_dir).find(name)
+    except ProfileError:
+        sys.exit(f"No profile called {name!r} in {data_dir}")
+    first = getpass.getpass(f"New password for {profile.name}: ")
+    if first != getpass.getpass("Repeat it: "):
+        sys.exit("The passwords don't match. Nothing changed.")
+    try:
+        profile.set_password(first)
+    except ProfileError as exc:
+        sys.exit(str(exc))
+    print(f"Password for {profile.name} changed. Devices that were logged in need the new password.")
+
+
 def main(argv: list[str] | None = None) -> None:
     env_file = PROJECT_DIR / "w2s.env"
     loaded_env = load_env_file(env_file)
@@ -335,7 +499,16 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--workers", type=int, default=int(os.environ.get("W2S_WORKERS", "3")))
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument(
+        "--reset-password",
+        metavar="PROFILE",
+        help="Set a new password for a profile (by name or id) and exit, e.g. when it was forgotten",
+    )
     args = parser.parse_args(argv)
+
+    if args.reset_password:
+        reset_password(Path(args.data_dir), args.reset_password)
+        return
 
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,

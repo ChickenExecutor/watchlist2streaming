@@ -57,22 +57,72 @@ Edit `/etc/watchlist2streaming.env` (`sudo nano /etc/watchlist2streaming.env`), 
 Data lives in `data-lite/` inside the repository folder: one folder per profile plus a shared
 cache, so a film on several watchlists is only looked up once.
 
-## Access from outside your home: Tailscale
+## Access from outside your home
 
-[Tailscale](https://tailscale.com) connects your devices privately without opening anything
-to the internet.
+Both options below use [Tailscale](https://tailscale.com). Nothing needs to be opened on
+your router. Install it on the Pi first:
 
-1. On the Pi: `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up` and
-   open the link it prints to sign in.
-2. Install the Tailscale app on your phone and sign in with the same account.
-3. Open `http://<pi-name>:8080` (or the Pi's `100.x.y.z` address) from anywhere.
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh
+```
+
+```bash
+sudo tailscale up
+```
+
+Open the link it prints and sign in. Tailscale runs on a Pi Zero W, but adds noticeable CPU
+load there.
+
+### Option A: private (only your devices)
+
+1. Install the Tailscale app on your phone and sign in with the same account.
+2. Open `http://<pi-name>:8080` (or the Pi's `100.x.y.z` address) from anywhere.
 
 To give friends access, share the Pi from the Tailscale admin console (*Machines → … → Share*).
-They need a free Tailscale account and the app. Tailscale runs on a Pi Zero W, but it adds
-noticeable CPU load there.
+They need a free Tailscale account and the app.
 
-If you'd rather expose the page publicly (port forwarding or a Cloudflare Tunnel), **set
-`W2S_PASSWORD` first**.
+### Option B: public link with Tailscale Funnel (no app needed)
+
+Funnel publishes the page at `https://<pi-name>.<your-tailnet>.ts.net`. Anyone with the
+link can open it in a normal browser, with HTTPS.
+
+1. **Set a site password first.** Put `W2S_PASSWORD=...` in `/etc/watchlist2streaming.env`
+   (`sudo nano /etc/watchlist2streaming.env`), then
+   `sudo systemctl restart watchlist2streaming`.
+2. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn on
+   **HTTPS Certificates** (under *DNS*). Funnel also has to be allowed for the Pi; the first
+   `tailscale funnel` command prints a link to do that if it isn't yet.
+3. Publish it:
+
+   ```bash
+   ~/watchlist2streaming/deploy/funnel.sh on
+   ```
+
+   The script reads the port from the env file, warns if no site password is set, and runs
+   `tailscale funnel --bg <port>`. The public address is printed. Funnel stays on across
+   reboots.
+4. To stop: `deploy/funnel.sh off`. To check: `deploy/funnel.sh status`.
+
+It can take a few minutes after the first `on` until the address resolves everywhere.
+
+What protects the page:
+
+- The **site password** (`W2S_PASSWORD`) is asked once per browser before anything is shown.
+- **Every profile has its own password.** Each person sees only the profile list until they
+  unlock their own. Changing a password in *Settings → Profile* logs that profile out on all
+  other devices.
+- After 10 wrong passwords within 15 minutes, further attempts for that login are refused
+  for a while. This also locks out the real person, so if that happens just wait.
+- Login cookies are marked secure when the page is opened through HTTPS.
+
+Forgot a profile password? On the Pi:
+
+```bash
+cd ~/watchlist2streaming && python3 -m watchlist2streaming.web --data-dir data-lite --reset-password "Name"
+```
+
+It asks for the new password twice. Use the data folder from your install (`data-lite` in the
+project folder unless you set `W2S_DATA_DIR`).
 
 ## Maintenance
 

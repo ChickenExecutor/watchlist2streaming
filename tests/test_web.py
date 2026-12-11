@@ -81,10 +81,10 @@ def test_serves_page_and_static_files_only(web):
 
 def test_profiles_upload_and_refresh(web):
     session, base = web
-    assert session.post(base + "/api/profiles", json={"name": "Anna Müller"}).json() == {
+    assert session.post(base + "/api/profiles", json={"name": "Anna Müller", "password": "pw1234"}).json() == {
         "id": "anna-muller", "name": "Anna Müller"}
-    assert session.post(base + "/api/profiles", json={"name": "anna müller"}).status_code == 400
-    session.post(base + "/api/profiles", json={"name": "Ben"})
+    assert session.post(base + "/api/profiles", json={"name": "anna müller", "password": "pw1234"}).status_code == 400
+    session.post(base + "/api/profiles", json={"name": "Ben", "password": "pw1234"})
     assert [p["id"] for p in session.get(base + "/api/profiles").json()] == ["anna-muller", "ben"]
     assert session.get(base + "/api/profiles/nobody").status_code == 404
 
@@ -105,7 +105,7 @@ def test_profiles_upload_and_refresh(web):
 
 def test_settings_validation(web):
     session, base = web
-    session.post(base + "/api/profiles", json={"name": "Anna"})
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
     url = base + "/api/profiles/anna/settings"
     saved = session.put(url, json={
         "subscriptions": ["Netflix", "netflix", "Disney Plus", ""], "language": "de", "page_size": 48,
@@ -128,7 +128,7 @@ def test_sync_needs_tos_ack_and_runs_in_background(web, monkeypatch):
         path.write_bytes(SAMPLE_CSV.read_bytes())
 
     monkeypatch.setattr(letterboxd, "sync_watchlist", fake_sync)
-    session.post(base + "/api/profiles", json={"name": "Anna"})
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
     url = base + "/api/profiles/anna"
     session.put(url + "/settings", json={"letterboxd_user": "keanude"})
     assert session.post(url + "/sync").status_code == 400  # Terms of Use not acknowledged
@@ -148,7 +148,7 @@ def test_failed_sync_keeps_old_watchlist(web, monkeypatch):
         raise letterboxd.LetterboxdError("Letterboxd refused the request (HTTP 403).")
 
     monkeypatch.setattr(letterboxd, "sync_watchlist", broken)
-    session.post(base + "/api/profiles", json={"name": "Anna"})
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
     url = base + "/api/profiles/anna"
     session.post(url + "/watchlist", data=SAMPLE_CSV.read_bytes())
     wait_idle(session, url)
@@ -187,7 +187,7 @@ def test_tmdb_offered_and_used_when_key_is_set(tmp_path):
     app = App(tmp_path, tmdb_key="dummy-key", jobs=jobs)
     assert app.config(True)["backends"] == ["justwatch", "tmdb"]
 
-    store.create("Anna").save_watchlist(SAMPLE_CSV.read_bytes())
+    store.create("Anna", "pw1234").save_watchlist(SAMPLE_CSV.read_bytes())
     app.update_settings("anna", {"backend": "tmdb", "language": "de"})
     jobs.run("anna")
     assert seen[-1] == ("tmdb", "dummy-key", "de")
@@ -206,3 +206,106 @@ def test_load_env_file(tmp_path, monkeypatch):
     assert os.environ["TMDB_API_KEY"] == "abc123" and os.environ["W2S_PORT"] == "8080"
     monkeypatch.delenv("TMDB_API_KEY")
     assert load_env_file(tmp_path / "missing.env") == []
+
+
+def new_session():
+    s = requests.Session()
+    s.trust_env = False
+    return s
+
+
+def test_profile_passwords_lock_profiles(web, monkeypatch):
+    from watchlist2streaming.web.server import Throttle
+
+    session, base = web
+    assert session.post(base + "/api/profiles", json={"name": "Anna"}).status_code == 400  # password required
+    assert session.post(base + "/api/profiles", json={"name": "Anna", "password": "abc"}).status_code == 400
+    assert session.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"}).status_code == 201
+    session.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+    url = base + "/api/profiles/anna"
+    assert session.get(url).status_code == 200  # creator is logged in
+
+    other = new_session()
+    listed = other.get(base + "/api/profiles").json()
+    assert listed[0] == {"id": "anna", "name": "Anna", "has_password": True}
+    for method, path in [("GET", ""), ("GET", "/status"), ("PUT", "/settings"), ("POST", "/watchlist"),
+                         ("POST", "/sync"), ("POST", "/refresh"), ("PUT", "/password")]:
+        response = other.request(method, url + path, json={})
+        assert response.status_code == 403 and response.json()["locked"], path
+
+    assert other.post(url + "/unlock", json={"password": "ben-pw"}).status_code == 403
+    assert other.post(url + "/unlock", json={"password": "anna-pw"}).status_code == 200
+    assert other.get(url).status_code == 200
+    assert other.get(base + "/api/profiles/ben").status_code == 403  # Anna's login doesn't open Ben
+
+    # forged cookie
+    forged = new_session()
+    forged.cookies.set("w2s_p_anna", "0" * 64)
+    assert forged.get(url).status_code == 403
+
+    # changing the password logs out other devices
+    assert session.put(url + "/password", json={"current": "nope", "new": "new-pw"}).status_code == 403
+    assert session.put(url + "/password", json={"current": "anna-pw", "new": "new-pw"}).status_code == 200
+    assert session.get(url).status_code == 200
+    assert other.get(url).status_code == 403
+
+    # log out
+    session.post(url + "/lock")
+    assert session.get(url).status_code == 403
+
+    # too many wrong passwords
+    monkeypatch.setattr(Throttle, "MAX_FAILURES", 4)  # one wrong attempt (Ben's password) happened above
+    for _ in range(3):
+        assert other.post(url + "/unlock", json={"password": "guess"}).status_code == 403
+    blocked = other.post(url + "/unlock", json={"password": "new-pw"})
+    assert blocked.status_code == 429 and blocked.json()["retry_after"] > 0
+
+
+def test_old_profile_without_password_must_set_one(tmp_path):
+    import json as _json
+
+    (tmp_path / "profiles" / "old").mkdir(parents=True)
+    (tmp_path / "profiles.json").write_text(_json.dumps([{"id": "old", "name": "Old"}]))
+    server, session, base = start(tmp_path)
+    try:
+        url = base + "/api/profiles/old"
+        assert session.get(url).json()["has_password"] is False
+        assert session.put(url + "/password", json={"new": "fresh-pw"}).status_code == 200
+        assert session.get(url).json()["has_password"] is True
+        assert new_session().get(url).status_code == 403
+    finally:
+        server.shutdown()
+
+
+def test_secure_cookie_behind_https_proxy(web):
+    session, base = web
+    response = session.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"},
+                            headers={"X-Forwarded-Proto": "https"})
+    assert "Secure" in response.headers["Set-Cookie"] and "HttpOnly" in response.headers["Set-Cookie"]
+    plain = session.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+    assert "Secure" not in plain.headers["Set-Cookie"]
+    assert "frame-ancestors 'none'" in session.get(base + "/").headers["Content-Security-Policy"]
+
+
+def test_reset_password_command(tmp_path, monkeypatch, capsys):
+    from watchlist2streaming.web import server as server_module
+
+    store = ProfileStore(tmp_path)
+    store.create("Anna", "old-pw")
+    answers = iter(["new-pw", "new-pw"])
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": next(answers))
+    server_module.main(["--data-dir", str(tmp_path), "--reset-password", "anna"])
+    assert store.get("anna").check_password("new-pw")
+    assert not store.get("anna").check_password("old-pw")
+    assert "changed" in capsys.readouterr().out
+
+
+def test_simplify_services_setting_and_groups(web):
+    session, base = web
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+    url = base + "/api/profiles/anna"
+    saved = session.put(url + "/settings", json={"simplify_services": True,
+                                                 "subscriptions": ["MGM Plus Amazon Channel"]}).json()
+    assert saved["simplify_services"] is True
+    groups = session.get(url).json()["provider_groups"]
+    assert groups["MGM Plus Amazon Channel"] == "Amazon Channels"

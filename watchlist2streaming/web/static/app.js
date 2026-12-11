@@ -99,6 +99,11 @@ async function api(method, path, body, raw = false) {
     renderLogin();
     throw new Error("login required");
   }
+  if (response.status === 403 && data.locked) {
+    const id = (path.match(/^\/profiles\/([a-z0-9-]+)/) || [])[1];
+    if (id) renderUnlock(id);
+    throw new Error("profile locked");
+  }
   if (!response.ok) throw new Error(data.error || response.statusText);
   return data;
 }
@@ -146,13 +151,19 @@ function renderLogin() {
 
 function renderProfileChooser() {
   stopPolling();
-  const input = h("input", { type: "text", placeholder: t("new_profile_placeholder"), maxlength: "40" });
+  state.profile = null;
+  const name = h("input", { type: "text", placeholder: t("new_profile_placeholder"), maxlength: "40", autocomplete: "username" });
+  const password = h("input", { type: "password", placeholder: t("profile_password"), autocomplete: "new-password" });
   const error = h("p", { class: "status error" });
   const create = async (event) => {
     event.preventDefault();
-    if (!input.value.trim()) return;
+    if (!name.value.trim()) return;
+    if (password.value.length < 4) {
+      error.textContent = t("password_too_short");
+      return;
+    }
     try {
-      const profile = await api("POST", "/profiles", { name: input.value });
+      const profile = await api("POST", "/profiles", { name: name.value, password: password.value });
       await openProfile(profile.id);
     } catch (e) {
       error.textContent = e.message;
@@ -161,11 +172,66 @@ function renderProfileChooser() {
   mount(h("div", { class: "center" },
     h("h1", {}, "🎬 " + t("choose_profile")),
     h("div", { class: "profiles" },
-      state.profiles.map((p) => h("button", { onclick: () => openProfile(p.id) }, p.name))),
-    h("form", { class: "searchbar", onsubmit: create },
-      input, h("button", { class: "primary", type: "submit" }, t("create"))),
+      state.profiles.map((p) => h("button", { onclick: () => openProfile(p.id) }, (p.has_password ? "🔒 " : "") + p.name))),
+    h("form", { class: "stack", onsubmit: create },
+      h("h3", {}, t("new_profile")), name, password,
+      h("button", { class: "primary", type: "submit" }, t("create"))),
     error,
     languagePicker(() => renderProfileChooser())));
+}
+
+function profileName(id) {
+  return (state.profiles.find((p) => p.id === id) || {}).name || id;
+}
+
+function renderUnlock(id) {
+  stopPolling();
+  state.profile = null;
+  const password = h("input", { type: "password", placeholder: t("password"), autocomplete: "current-password" });
+  const error = h("p", { class: "status error" });
+  const submit = async (event) => {
+    event.preventDefault();
+    try {
+      await api("POST", `/profiles/${id}/unlock`, { password: password.value });
+      await openProfile(id);
+    } catch (e) {
+      error.textContent = e.message === "Wrong password" ? t("login_failed") : e.message;
+      password.select();
+    }
+  };
+  mount(h("form", { class: "center", onsubmit: submit },
+    h("h1", {}, "🔒 " + profileName(id)),
+    h("p", { class: "note" }, t("unlock_prompt")),
+    password,
+    h("button", { class: "primary", type: "submit" }, t("unlock")),
+    error,
+    h("button", { type: "button", onclick: switchProfile }, "‹ " + t("back"))));
+  password.focus();
+}
+
+function renderSetPassword() {
+  const p = state.profile;
+  const first = h("input", { type: "password", placeholder: t("profile_password"), autocomplete: "new-password" });
+  const second = h("input", { type: "password", placeholder: t("repeat_password"), autocomplete: "new-password" });
+  const error = h("p", { class: "status error" });
+  const submit = async (event) => {
+    event.preventDefault();
+    if (first.value.length < 4) return (error.textContent = t("password_too_short"));
+    if (first.value !== second.value) return (error.textContent = t("passwords_dont_match"));
+    try {
+      await api("PUT", `/profiles/${p.id}/password`, { new: first.value });
+      await openProfile(p.id);
+    } catch (e) {
+      error.textContent = e.message;
+    }
+  };
+  mount(h("form", { class: "center", onsubmit: submit },
+    h("h1", {}, "🔒 " + t("set_password_title")),
+    h("p", { class: "note" }, t("set_password_note", { name: p.name })),
+    first, second,
+    h("button", { class: "primary", type: "submit" }, t("save")),
+    error));
+  first.focus();
 }
 
 function languagePicker(onChange) {
@@ -198,6 +264,7 @@ async function openProfile(id) {
   state.profile = profile;
   localStorage.setItem("w2s.profile", id);
   setLanguage(profile.settings.language);
+  if (!profile.has_password) return renderSetPassword();
   try {
     state.filters = { ...defaultFilters(), ...JSON.parse(localStorage.getItem("w2s.filters." + id) || "{}") };
   } catch {
@@ -280,6 +347,54 @@ function renderStatus() {
   el.replaceChildren(...children);
 }
 
+/* ------------------------------------------------------------------ grouping (mirrors grouping.py) */
+function groupOf(name) {
+  return (state.profile.provider_groups || {})[name] || name;
+}
+
+function simplify() {
+  return Boolean(state.profile.settings.simplify_services);
+}
+
+function groupOffers(offers) {
+  const best = new Map();
+  for (const offer of offers) {
+    const grouped = { ...offer, provider: groupOf(offer.provider) };
+    const key = grouped.provider + "\u0000" + grouped.type;
+    const current = best.get(key);
+    if (!current || (grouped.price != null && (current.price == null || grouped.price < current.price))) {
+      best.set(key, grouped);
+    }
+  }
+  return [...best.values()].sort((a, b) =>
+    OFFER_TYPES.indexOf(a.type) - OFFER_TYPES.indexOf(b.type) || (a.price || 0) - (b.price || 0) ||
+    a.provider.localeCompare(b.provider));
+}
+
+/** The films as shown: with grouped services when "Simplify services" is on. */
+function films() {
+  if (!simplify()) return state.profile.films;
+  return state.profile.films.map((film) => (film.availability
+    ? { ...film, availability: { ...film.availability, offers: groupOffers(film.availability.offers || []) } }
+    : film));
+}
+
+/** Subscriptions as shown (grouped names when simplifying). */
+function mySubs() {
+  const stored = state.profile.settings.subscriptions;
+  return new Set(simplify() ? stored.map(groupOf) : stored);
+}
+
+function isSubscribed(provider, subs) {
+  return subs.has(provider) || subs.has(groupOf(provider));
+}
+
+async function setSimplify(on) {
+  state.filters.providers = []; // names change between grouped and single services
+  saveFilters();
+  await saveSettings({ simplify_services: on });
+}
+
 /* ------------------------------------------------------------------ filtering (mirrors filters.py) */
 function displayTitle(film) {
   const a = film.availability;
@@ -289,16 +404,16 @@ function displayTitle(film) {
 function offerPasses(offer, f, subs) {
   if (!f.types.includes(offer.type)) return false;
   if (f.providers.length && !f.providers.includes(offer.provider)) return false;
-  if (f.subsOnly && !subs.has(offer.provider)) return false;
+  if (f.subsOnly && !isSubscribed(offer.provider, subs)) return false;
   return true;
 }
 
 function filteredFilms() {
   const f = state.filters;
-  const subs = new Set(state.profile.settings.subscriptions);
+  const subs = mySubs();
   const q = fold(f.query.trim());
   const out = [];
-  for (const film of state.profile.films) {
+  for (const film of films()) {
     const a = film.availability;
     if (q && ![film.name, a?.title, String(film.year || "")].some((s) => fold(s).includes(q))) continue;
     const offers = (a?.offers || []).filter((o) => offerPasses(o, f, subs));
@@ -318,34 +433,35 @@ function filteredFilms() {
 
 function includedIn(film, subs) {
   const names = new Set((film.availability?.offers || [])
-    .filter((o) => o.type === "flatrate" && subs.has(o.provider)).map((o) => o.provider));
+    .filter((o) => o.type === "flatrate" && isSubscribed(o.provider, subs)).map((o) => o.provider));
   return [...names].sort();
 }
 
 function allProviders() {
   const names = new Set();
-  for (const film of state.profile.films) for (const o of film.availability?.offers || []) names.add(o.provider);
+  for (const film of films()) for (const o of film.availability?.offers || []) names.add(o.provider);
   return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
 
 /* ------------------------------------------------------------------ main view */
 function render() {
   const p = state.profile;
-  const subs = new Set(p.settings.subscriptions);
-  const films = filteredFilms();
+  const subs = mySubs();
+  const shown = films();
+  const visible = filteredFilms();
 
   const header = h("header", {},
     h("h1", {}, "🎬 " + t("app_name")),
     h("button", { class: "icon-btn", title: t("profile"), onclick: switchProfile }, "👤 " + p.name),
     h("button", { class: "icon-btn", title: t("settings"), "aria-label": t("settings"), onclick: openSettings }, "⚙️"));
 
-  const available = p.films.filter((f) => f.availability?.offers?.length).length;
-  const mine = p.films.filter((f) => includedIn(f, subs).length).length;
+  const available = shown.filter((f) => f.availability?.offers?.length).length;
+  const mine = shown.filter((f) => includedIn(f, subs).length).length;
   const metrics = h("div", { class: "metrics" },
     metric(t("metric_total"), p.films.length),
     metric(t("metric_available"), available),
     metric(t("metric_mine"), subs.size ? mine : "–"),
-    metric(t("metric_shown"), films.length));
+    metric(t("metric_shown"), visible.length));
 
   const body = [header, h("div", { id: "status", class: "status" })];
   if (!p.films.length) {
@@ -355,7 +471,7 @@ function render() {
     body.push(metrics, searchBar(), state.showFilters ? filterPanel() : null,
       h("div", { class: "tabs" },
         tabButton("films", t("tab_films")), tabButton("services", t("tab_services"))),
-      state.tab === "films" ? filmsView(films, subs) : servicesView(subs));
+      state.tab === "films" ? filmsView(visible, subs) : servicesView(subs));
   }
   body.push(h("footer", {}, t("footer")));
   mount(h("div", { class: "wrap" }, body));
@@ -412,6 +528,11 @@ function update(change) {
 function filterPanel() {
   const f = state.filters;
   const subs = state.profile.settings.subscriptions;
+  const simplifySwitch = h("label", { class: "switch", title: t("simplify_services_help") },
+    h("input", {
+      type: "checkbox", checked: simplify(),
+      onchange: async (e) => { await setSimplify(e.target.checked); state.page = 1; render(); },
+    }), t("simplify_services"));
   const toggleIn = (list, value) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
   return h("div", { class: "filters" },
     h("div", {}, h("label", { class: "title" }, t("offer_type")),
@@ -425,7 +546,7 @@ function filterPanel() {
         h("button", {
           class: "chip-toggle" + (f.providers.includes(name) ? " on" : ""),
           onclick: () => update((x) => { x.providers = toggleIn(x.providers, name); }),
-        }, name)))),
+        }, name))), simplifySwitch),
     h("label", { class: "switch" },
       h("input", {
         type: "checkbox", checked: f.subsOnly, disabled: !subs.length,
@@ -476,7 +597,7 @@ function card(film, offers, subs) {
     const group = offers.filter((o) => o.type === type);
     if (!group.length) continue;
     body.push(h("div", { class: "type" }, t("offer_" + type)),
-      h("div", { class: "offers" }, group.map((o) => offerChip(o, type === "flatrate" && subs.has(o.provider)))));
+      h("div", { class: "offers" }, group.map((o) => offerChip(o, type === "flatrate" && isSubscribed(o.provider, subs)))));
   }
   const hidden = (a?.offers?.length || 0) - offers.length;
   if (hidden > 0) body.push(h("div", { class: "caption" }, t("hidden_offers", { count: hidden })));
@@ -520,7 +641,7 @@ function pager(pages) {
 function servicesView(subs) {
   if (!state.coverageType) state.coverageType = "flatrate";
   const counts = new Map();
-  for (const film of state.profile.films) {
+  for (const film of films()) {
     const names = new Set((film.availability?.offers || []).filter((o) => o.type === state.coverageType).map((o) => o.provider));
     for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
   }
@@ -536,7 +657,7 @@ function servicesView(subs) {
     rows.length
       ? h("div", { class: "coverage" }, rows.map(([name, count]) =>
         h("div", { class: "item" },
-          h("div", { class: "head" }, h("span", {}, (subs.has(name) ? "✅ " : "") + name), h("b", {}, count)),
+          h("div", { class: "head" }, h("span", {}, (isSubscribed(name, subs) ? "✅ " : "") + name), h("b", {}, count)),
           h("div", { class: "bar" }, h("div", { style: `width:${(100 * count) / total}%` })))))
       : h("div", { class: "empty-state" }, t("no_offers_of_type")));
 }
@@ -546,7 +667,10 @@ function openSettings() {
   const dialog = document.getElementById("dialog");
   const draw = () => dialog.replaceChildren(settingsContent(draw, () => dialog.close()));
   draw();
-  dialog.addEventListener("close", () => render(), { once: true });
+  dialog.addEventListener("close", () => {
+    dialog.replaceChildren(); // don't leave password fields behind
+    if (state.profile) render();
+  }, { once: true });
   dialog.showModal();
 }
 
@@ -579,8 +703,14 @@ function settingsContent(redraw, close) {
       state.config.backends.includes("tmdb") ? null : h("p", { class: "note" }, t("tmdb_not_configured"))));
 
   // subscriptions
-  const subs = new Set(s.subscriptions);
-  const providers = [...new Set([...allProviders(), ...s.subscriptions])].sort((a, b) => a.localeCompare(b));
+  const subs = mySubs();
+  const providers = [...new Set([...allProviders(), ...subs])].sort((a, b) => a.localeCompare(b));
+  const toggleSubscription = (name, checked) => {
+    const stored = new Set(s.subscriptions);
+    if (checked) stored.add(name);
+    else for (const x of [...stored]) if (x === name || (simplify() && groupOf(x) === name)) stored.delete(x);
+    save({ subscriptions: [...stored] });
+  };
   const extra = h("input", { type: "text", placeholder: t("add_service_placeholder") });
   const subscriptions = h("div", { class: "section" },
     h("h3", {}, t("my_subscriptions")),
@@ -588,18 +718,51 @@ function settingsContent(redraw, close) {
     h("div", { class: "checklist" }, providers.map((name) =>
       h("label", {}, h("input", {
         type: "checkbox", checked: subs.has(name),
-        onchange: (e) => {
-          e.target.checked ? subs.add(name) : subs.delete(name);
-          save({ subscriptions: [...subs] });
-        },
+        onchange: (e) => toggleSubscription(name, e.target.checked),
       }), name))),
     h("form", {
       class: "searchbar",
       onsubmit: (e) => {
         e.preventDefault();
-        if (extra.value.trim()) save({ subscriptions: [...subs, extra.value.trim()] });
+        if (extra.value.trim()) save({ subscriptions: [...s.subscriptions, extra.value.trim()] });
       },
-    }, extra, h("button", { type: "submit" }, "+")));
+    }, extra, h("button", { type: "submit" }, "+")),
+    h("label", { class: "switch" },
+      h("input", {
+        type: "checkbox", checked: simplify(),
+        onchange: async (e) => { await setSimplify(e.target.checked); redraw(); },
+      }), t("simplify_services")),
+    h("p", { class: "note" }, t("simplify_services_help")));
+
+  // profile: password + log out
+  const current = h("input", { type: "password", placeholder: t("current_password"), autocomplete: "current-password" });
+  const fresh = h("input", { type: "password", placeholder: t("new_password"), autocomplete: "new-password" });
+  const repeat = h("input", { type: "password", placeholder: t("repeat_password"), autocomplete: "new-password" });
+  const account = h("div", { class: "section" },
+    h("h3", {}, t("profile_section")),
+    h("form", {
+      class: "stack",
+      onsubmit: async (e) => {
+        e.preventDefault();
+        if (fresh.value.length < 4) return toast(t("password_too_short"));
+        if (fresh.value !== repeat.value) return toast(t("passwords_dont_match"));
+        try {
+          await api("PUT", `/profiles/${p.id}/password`, { current: current.value, new: fresh.value });
+          toast(t("password_changed"));
+          redraw();
+        } catch (err) {
+          toast(err.message === "Wrong password" ? t("login_failed") : err.message);
+        }
+      },
+    }, h("span", { class: "note" }, t("change_password")), current, fresh, repeat,
+      h("button", { type: "submit" }, t("change_password"))),
+    h("button", {
+      onclick: async () => {
+        await api("POST", `/profiles/${p.id}/lock`, {});
+        close();
+        await switchProfile();
+      },
+    }, t("log_out_profile")));
 
   // Letterboxd sync
   const username = h("input", {
@@ -659,7 +822,16 @@ function settingsContent(redraw, close) {
   return h("div", {},
     h("div", { class: "dialog-head" }, h("h2", {}, `⚙️ ${t("settings")} · ${p.name}`),
       h("button", { onclick: close, "aria-label": t("close") }, "✕")),
-    h("div", { class: "dialog-body" }, general, subscriptions, sync, upload, refresh));
+    h("div", { class: "dialog-body" }, general, subscriptions, sync, upload, refresh, account));
 }
 
-init().catch((e) => mount(h("p", { class: "loading" }, "⚠️ " + e.message)));
+// A locked profile or expired login already switched to the right screen.
+const HANDLED = ["login required", "profile locked"];
+window.addEventListener("unhandledrejection", (e) => {
+  if (HANDLED.includes(e.reason?.message)) e.preventDefault();
+});
+
+init().catch((e) => {
+  // the login / unlock screens are already shown for these
+  if (!HANDLED.includes(e.message)) mount(h("p", { class: "loading" }, "⚠️ " + e.message));
+});

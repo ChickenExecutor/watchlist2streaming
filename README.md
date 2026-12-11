@@ -29,7 +29,8 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
 | --- | --- | --- |
 | Best for | your own computer | a Raspberry Pi (even a Zero), several people, phones |
 | Needs | Streamlit (+ pandas, pyarrow) | only Python 3.10+ and `requests` |
-| Profiles | one | one per person, optional password |
+| Profiles | one | one per person, each with its own password |
+| Away from home | – | Tailscale, or a public HTTPS link via Tailscale Funnel |
 | Updates | when you open it | nightly in the background, or on demand |
 
 The lightweight version runs on a Raspberry Pi ([docs/raspberry-pi.md](docs/raspberry-pi.md)) or
@@ -106,11 +107,13 @@ watchlist2streaming/
   service.py                    parallel, cached lookups
   cache.py, settings.py         local JSON storage
   filters.py                    search / filter logic used by the GUI
+  grouping.py                   "Simplify services" grouping (Amazon Channels etc.)
   i18n.py                       English and German interface texts
   web/                          lightweight version: server.py (HTTP + JSON API), jobs.py
                                 (background refreshes), store.py (profiles), static/ (web page)
 deploy/pi/                      Raspberry Pi install script and systemd service
 deploy/desktop/                 start scripts for Windows / macOS / Linux
+deploy/funnel.sh                publish the page via Tailscale Funnel
 tests/                          pytest suite (no network needed)
 ```
 

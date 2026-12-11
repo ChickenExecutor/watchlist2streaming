@@ -7,12 +7,17 @@ Layout under the data directory::
     profiles/<id>/watchlist.csv   Letterboxd-format watchlist
     profiles/<id>/settings.json   subscriptions, language, Letterboxd user, ...
     profiles/<id>/results.json    availability per film from the last refresh
+    profiles/<id>/auth.json       salted password hash of the profile
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import os
 import re
+import secrets
 import threading
 import unicodedata
 from dataclasses import dataclass
@@ -25,6 +30,9 @@ from ..watchlist import WatchlistError, parse_watchlist
 
 PROFILE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 MAX_PROFILES = 20
+MIN_PASSWORD = 4
+# PBKDF2 rounds: about half a second per login on a Pi Zero, a few ms on a desktop.
+PBKDF2_ROUNDS = 60_000
 
 
 class ProfileError(ValueError):
@@ -50,6 +58,31 @@ def _read_json(path: Path, default: object) -> object:
         return default
 
 
+def hash_password(password: str, rounds: int = PBKDF2_ROUNDS) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, rounds)
+    return f"pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        algorithm, rounds, salt, digest = stored.split("$")
+        if algorithm != "pbkdf2_sha256":
+            return False
+        check = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(rounds))
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(check.hex(), digest)
+
+
+def check_new_password(password: str) -> str:
+    if not isinstance(password, str) or len(password) < MIN_PASSWORD:
+        raise ProfileError(f"The password needs at least {MIN_PASSWORD} characters.")
+    if len(password) > 200:
+        raise ProfileError("That password is too long.")
+    return password
+
+
 @dataclass
 class Profile:
     id: str
@@ -68,6 +101,31 @@ class Profile:
     @property
     def results_path(self) -> Path:
         return self.dir / "results.json"
+
+    @property
+    def auth_path(self) -> Path:
+        return self.dir / "auth.json"
+
+    # password
+    def password_hash(self) -> str:
+        data = _read_json(self.auth_path, {})
+        return data.get("password", "") if isinstance(data, dict) else ""
+
+    def has_password(self) -> bool:
+        return bool(self.password_hash())
+
+    def check_password(self, password: str) -> bool:
+        stored = self.password_hash()
+        return bool(stored) and verify_password(password, stored)
+
+    def set_password(self, password: str) -> None:
+        value = hash_password(check_new_password(password))
+        with self.lock:
+            _write_json(self.auth_path, {"password": value})
+            try:
+                os.chmod(self.auth_path, 0o600)
+            except OSError:
+                pass
 
     # settings
     def settings(self) -> Settings:
@@ -121,7 +179,10 @@ class ProfileStore:
         return [p for p in data if isinstance(p, dict) and PROFILE_ID_RE.match(str(p.get("id", "")))]
 
     def list(self) -> list[dict]:
-        return [{"id": p["id"], "name": p.get("name") or p["id"]} for p in self._index()]
+        return [
+            {"id": p["id"], "name": p.get("name") or p["id"], "has_password": self._profile(p).has_password()}
+            for p in self._index()
+        ]
 
     def _profile(self, entry: dict) -> Profile:
         pid = entry["id"]
@@ -137,10 +198,18 @@ class ProfileStore:
     def all(self) -> list[Profile]:
         return [self._profile(e) for e in self._index()]
 
-    def create(self, name: str) -> Profile:
+    def find(self, name_or_id: str) -> Profile:
+        """A profile by id or (case-insensitive) name, for the command line."""
+        for entry in self._index():
+            if name_or_id in (entry["id"],) or entry.get("name", "").casefold() == name_or_id.casefold():
+                return self._profile(entry)
+        raise ProfileError("Unknown profile")
+
+    def create(self, name: str, password: str) -> Profile:
         name = " ".join(name.split())[:40]
         if not name:
             raise ProfileError("Name required")
+        check_new_password(password)
         with self._lock:
             index = self._index()
             if len(index) >= MAX_PROFILES:
@@ -153,8 +222,9 @@ class ProfileStore:
             while pid in ids:
                 pid, n = f"{base[:36]}-{n}", n + 1
             entry = {"id": pid, "name": name}
+            profile = self._profile(entry)
+            profile.dir.mkdir(parents=True, exist_ok=True)
+            profile.set_password(password)  # before the profile becomes visible
             index.append(entry)
             _write_json(self.index_path, index)
-        profile = self._profile(entry)
-        profile.dir.mkdir(parents=True, exist_ok=True)
         return profile
