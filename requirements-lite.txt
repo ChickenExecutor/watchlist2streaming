@@ -1,0 +1,2 @@
+# Lightweight web version (python -m watchlist2streaming.web): no Streamlit needed.
+requests>=2.25

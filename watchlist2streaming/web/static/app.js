@@ -1,0 +1,650 @@
+/* watchlist2streaming – lightweight web client.
+ * The server stores profiles and looks films up; everything you click here
+ * (search, filters, paging) runs in the browser, so the Pi stays idle. */
+"use strict";
+
+const OFFER_TYPES = ["flatrate", "free", "ads", "rent", "buy"];
+const SHOW_MODES = ["matching", "all", "none"];
+const SORTS = ["added_desc", "added_asc", "title", "year"];
+const PAGE_SIZES = [12, 24, 48, 96, 0];
+
+const state = {
+  config: null,
+  strings: {},
+  lang: localStorage.getItem("w2s.lang") || (navigator.language || "en").slice(0, 2),
+  profiles: [],
+  profile: null, // server view of the open profile
+  filters: null,
+  showFilters: false,
+  page: 1,
+  tab: "films",
+  pollTimer: null,
+};
+
+/* ------------------------------------------------------------------ helpers */
+function t(key, values) {
+  const table = state.strings[state.lang] || state.strings.en || {};
+  let text = table[key] ?? (state.strings.en || {})[key] ?? key;
+  if (values) text = text.replace(/\{(\w+)\}/g, (m, name) => (name in values ? String(values[name]) : m));
+  return text;
+}
+
+/** Create an element. Text is always set with textContent, never as HTML. */
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === null || value === undefined || value === false) continue;
+    if (key === "class") el.className = value;
+    else if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "href" || key === "src") {
+      if (safeUrl(value)) el.setAttribute(key, value);
+    } else if (value === true) el.setAttribute(key, "");
+    else el.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+function safeUrl(url) {
+  return typeof url === "string" && (/^https?:\/\//i.test(url) || url.startsWith("/"));
+}
+
+/** Tiny bold-markdown support for texts like "**Heads-up:** …". */
+function rich(text) {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, i) => (i % 2 ? h("b", {}, part) : part));
+}
+
+function fold(text) {
+  return (text || "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
+function toast(message) {
+  const el = h("div", { class: "toast", role: "status" }, message);
+  document.body.append(el);
+  setTimeout(() => el.remove(), 2500);
+}
+
+function formatDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return isNaN(d) ? iso : d.toLocaleString(state.lang === "de" ? "de-DE" : "en-GB", {
+    dateStyle: "medium", timeStyle: "short",
+  });
+}
+
+function priceLabel(offer) {
+  if (offer.price === null || offer.price === undefined) return "";
+  return new Intl.NumberFormat(state.lang === "de" ? "de-DE" : "en-IE", {
+    style: "currency", currency: offer.currency || "EUR",
+  }).format(offer.price);
+}
+
+async function api(method, path, body, raw = false) {
+  const options = { method, headers: {}, credentials: "same-origin" };
+  if (body !== undefined) {
+    if (raw) {
+      options.body = body;
+      options.headers["Content-Type"] = "text/csv";
+    } else {
+      options.body = JSON.stringify(body);
+      options.headers["Content-Type"] = "application/json";
+    }
+  }
+  const response = await fetch("/api" + path, options);
+  const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    renderLogin();
+    throw new Error("login required");
+  }
+  if (!response.ok) throw new Error(data.error || response.statusText);
+  return data;
+}
+
+/* ------------------------------------------------------------------ start */
+async function init() {
+  [state.config, state.strings] = await Promise.all([api("GET", "/config"), api("GET", "/i18n")]);
+  if (!state.strings[state.lang]) state.lang = "en";
+  document.documentElement.lang = state.lang;
+  if (state.config.auth_required && !state.config.authenticated) return renderLogin();
+  await loadProfiles();
+}
+
+async function loadProfiles() {
+  state.profiles = await api("GET", "/profiles");
+  const last = localStorage.getItem("w2s.profile");
+  if (last && state.profiles.some((p) => p.id === last)) return openProfile(last);
+  renderProfileChooser();
+}
+
+function setLanguage(lang) {
+  state.lang = lang;
+  localStorage.setItem("w2s.lang", lang);
+  document.documentElement.lang = lang;
+}
+
+/* ------------------------------------------------------------------ login + profiles */
+function renderLogin() {
+  const input = h("input", { type: "password", autocomplete: "current-password", placeholder: t("password") });
+  const error = h("p", { class: "status error" });
+  const submit = async (event) => {
+    event.preventDefault();
+    try {
+      await api("POST", "/login", { password: input.value });
+      state.config.authenticated = true;
+      await loadProfiles();
+    } catch (e) {
+      error.textContent = t("login_failed");
+    }
+  };
+  mount(h("form", { class: "center", onsubmit: submit },
+    h("h1", {}, "🎬 " + t("app_name")), input, h("button", { class: "primary", type: "submit" }, t("login")), error));
+  input.focus();
+}
+
+function renderProfileChooser() {
+  stopPolling();
+  const input = h("input", { type: "text", placeholder: t("new_profile_placeholder"), maxlength: "40" });
+  const error = h("p", { class: "status error" });
+  const create = async (event) => {
+    event.preventDefault();
+    if (!input.value.trim()) return;
+    try {
+      const profile = await api("POST", "/profiles", { name: input.value });
+      await openProfile(profile.id);
+    } catch (e) {
+      error.textContent = e.message;
+    }
+  };
+  mount(h("div", { class: "center" },
+    h("h1", {}, "🎬 " + t("choose_profile")),
+    h("div", { class: "profiles" },
+      state.profiles.map((p) => h("button", { onclick: () => openProfile(p.id) }, p.name))),
+    h("form", { class: "searchbar", onsubmit: create },
+      input, h("button", { class: "primary", type: "submit" }, t("create"))),
+    error,
+    languagePicker(() => renderProfileChooser())));
+}
+
+function languagePicker(onChange) {
+  return h("select", {
+    "aria-label": "Language / Sprache",
+    onchange: (e) => { setLanguage(e.target.value); onChange(); },
+  }, Object.entries(state.config.languages).map(([id, name]) =>
+    h("option", { value: id, selected: id === state.lang }, name)));
+}
+
+function mount(node) {
+  const app = document.getElementById("app");
+  app.replaceChildren(node);
+}
+
+/* ------------------------------------------------------------------ profile */
+async function switchProfile() {
+  localStorage.removeItem("w2s.profile");
+  state.profile = null;
+  stopPolling();
+  await loadProfiles();
+}
+
+function defaultFilters() {
+  return { query: "", types: [...OFFER_TYPES], providers: [], subsOnly: false, show: "matching", sort: "added_desc" };
+}
+
+async function openProfile(id) {
+  const profile = await api("GET", "/profiles/" + id);
+  state.profile = profile;
+  localStorage.setItem("w2s.profile", id);
+  setLanguage(profile.settings.language);
+  try {
+    state.filters = { ...defaultFilters(), ...JSON.parse(localStorage.getItem("w2s.filters." + id) || "{}") };
+  } catch {
+    state.filters = defaultFilters();
+  }
+  state.page = 1;
+  render();
+  watchStatus(profile.status);
+}
+
+async function reloadProfile() {
+  if (!state.profile) return;
+  state.profile = await api("GET", "/profiles/" + state.profile.id);
+  render();
+}
+
+function saveFilters() {
+  localStorage.setItem("w2s.filters." + state.profile.id, JSON.stringify(state.filters));
+}
+
+async function saveSettings(values) {
+  const settings = await api("PUT", `/profiles/${state.profile.id}/settings`, values);
+  state.profile.settings = settings;
+  const status = await api("GET", `/profiles/${state.profile.id}/status`);
+  watchStatus(status);
+  return settings;
+}
+
+/* ------------------------------------------------------------------ status polling */
+function stopPolling() {
+  clearTimeout(state.pollTimer);
+  state.pollTimer = null;
+}
+
+function watchStatus(status) {
+  stopPolling();
+  if (!state.profile) return;
+  const wasBusy = ["queued", "running"].includes(state.profile.status?.state);
+  state.profile.status = status;
+  renderStatus();
+  if (["queued", "running"].includes(status.state)) {
+    state.pollTimer = setTimeout(async () => {
+      try {
+        watchStatus(await api("GET", `/profiles/${state.profile.id}/status`));
+      } catch { /* keep the page usable if the Pi hiccups */ }
+    }, 2000);
+  } else if (wasBusy) {
+    reloadProfile();
+  }
+}
+
+function renderStatus() {
+  const el = document.getElementById("status");
+  if (!el || !state.profile) return;
+  const s = state.profile.status || {};
+  el.className = "status";
+  let text;
+  if (s.state === "queued") text = t("status_queued");
+  else if (s.state === "running" && s.phase === "sync") text = t("status_sync");
+  else if (s.state === "running") text = t("status_running", { done: s.done || 0, total: s.total || "…" });
+  else if (s.error) {
+    text = t("status_error", { error: s.error });
+    el.className = "status error";
+  } else if (state.profile.refreshed_at) text = t("status_updated", { when: formatDate(state.profile.refreshed_at) });
+  else text = state.profile.films.length ? t("status_never") : "";
+  const children = [text];
+  if (s.warning) children.push(h("div", { class: "status error" }, t("sync_failed", { error: s.warning })));
+  if (s.state === "running" && s.total) {
+    children.push(h("div", { class: "progress" }, h("div", { style: `width:${(100 * (s.done || 0)) / s.total}%` })));
+  }
+  el.replaceChildren(...children);
+}
+
+/* ------------------------------------------------------------------ filtering (mirrors filters.py) */
+function displayTitle(film) {
+  const a = film.availability;
+  return state.lang !== "en" && a && a.found && a.title ? a.title : film.name;
+}
+
+function offerPasses(offer, f, subs) {
+  if (!f.types.includes(offer.type)) return false;
+  if (f.providers.length && !f.providers.includes(offer.provider)) return false;
+  if (f.subsOnly && !subs.has(offer.provider)) return false;
+  return true;
+}
+
+function filteredFilms() {
+  const f = state.filters;
+  const subs = new Set(state.profile.settings.subscriptions);
+  const q = fold(f.query.trim());
+  const out = [];
+  for (const film of state.profile.films) {
+    const a = film.availability;
+    if (q && ![film.name, a?.title, String(film.year || "")].some((s) => fold(s).includes(q))) continue;
+    const offers = (a?.offers || []).filter((o) => offerPasses(o, f, subs));
+    if (f.show === "matching" && !offers.length) continue;
+    if (f.show === "none" && offers.length) continue;
+    out.push({ film, offers });
+  }
+  const added = (x) => x.film.added || "";
+  const sorters = {
+    added_desc: (x, y) => added(y).localeCompare(added(x)),
+    added_asc: (x, y) => added(x).localeCompare(added(y)),
+    title: (x, y) => displayTitle(x.film).localeCompare(displayTitle(y.film), state.lang),
+    year: (x, y) => (y.film.year || 0) - (x.film.year || 0),
+  };
+  return out.sort(sorters[f.sort] || sorters.added_desc);
+}
+
+function includedIn(film, subs) {
+  const names = new Set((film.availability?.offers || [])
+    .filter((o) => o.type === "flatrate" && subs.has(o.provider)).map((o) => o.provider));
+  return [...names].sort();
+}
+
+function allProviders() {
+  const names = new Set();
+  for (const film of state.profile.films) for (const o of film.availability?.offers || []) names.add(o.provider);
+  return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+}
+
+/* ------------------------------------------------------------------ main view */
+function render() {
+  const p = state.profile;
+  const subs = new Set(p.settings.subscriptions);
+  const films = filteredFilms();
+
+  const header = h("header", {},
+    h("h1", {}, "🎬 " + t("app_name")),
+    h("button", { class: "icon-btn", title: t("profile"), onclick: switchProfile }, "👤 " + p.name),
+    h("button", { class: "icon-btn", title: t("settings"), "aria-label": t("settings"), onclick: openSettings }, "⚙️"));
+
+  const available = p.films.filter((f) => f.availability?.offers?.length).length;
+  const mine = p.films.filter((f) => includedIn(f, subs).length).length;
+  const metrics = h("div", { class: "metrics" },
+    metric(t("metric_total"), p.films.length),
+    metric(t("metric_available"), available),
+    metric(t("metric_mine"), subs.size ? mine : "–"),
+    metric(t("metric_shown"), films.length));
+
+  const body = [header, h("div", { id: "status", class: "status" })];
+  if (!p.films.length) {
+    body.push(h("div", { class: "empty-state" }, t("get_started_lite"),
+      h("p", {}, h("button", { class: "primary", onclick: openSettings }, "⚙️ " + t("settings")))));
+  } else {
+    body.push(metrics, searchBar(), state.showFilters ? filterPanel() : null,
+      h("div", { class: "tabs" },
+        tabButton("films", t("tab_films")), tabButton("services", t("tab_services"))),
+      state.tab === "films" ? filmsView(films, subs) : servicesView(subs));
+  }
+  body.push(h("footer", {}, t("footer")));
+  mount(h("div", { class: "wrap" }, body));
+  renderStatus();
+}
+
+function metric(label, value) {
+  return h("div", { class: "metric" }, h("b", {}, value), h("span", {}, label));
+}
+
+function tabButton(id, label) {
+  return h("button", { class: state.tab === id ? "on" : "", onclick: () => { state.tab = id; render(); } }, label);
+}
+
+function searchBar() {
+  const input = h("input", {
+    type: "search", placeholder: t("search") + " – " + t("search_placeholder"), value: state.filters.query,
+    "aria-label": t("search"),
+  });
+  input.addEventListener("input", () => {
+    state.filters.query = input.value;
+    state.page = 1;
+    saveFilters();
+    rerenderKeepingFocus(input);
+  });
+  const active = activeFilterCount();
+  return h("div", { class: "searchbar" }, input,
+    h("button", { onclick: () => { state.showFilters = !state.showFilters; render(); } },
+      t("filters_button") + (active ? ` (${active})` : "")));
+}
+
+function rerenderKeepingFocus(input) {
+  const pos = input.selectionStart;
+  render();
+  const again = document.querySelector('input[type="search"]');
+  if (again) {
+    again.focus();
+    again.setSelectionRange(pos, pos);
+  }
+}
+
+function activeFilterCount() {
+  const f = state.filters;
+  return (f.types.length !== OFFER_TYPES.length) + (f.providers.length > 0) + f.subsOnly + (f.show !== "matching");
+}
+
+function update(change) {
+  change(state.filters);
+  state.page = 1;
+  saveFilters();
+  render();
+}
+
+function filterPanel() {
+  const f = state.filters;
+  const subs = state.profile.settings.subscriptions;
+  const toggleIn = (list, value) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+  return h("div", { class: "filters" },
+    h("div", {}, h("label", { class: "title" }, t("offer_type")),
+      h("div", { class: "chips" }, OFFER_TYPES.map((type) =>
+        h("button", {
+          class: "chip-toggle" + (f.types.includes(type) ? " on" : ""),
+          onclick: () => update((x) => { x.types = toggleIn(x.types, type); }),
+        }, t("offer_" + type))))),
+    h("div", {}, h("label", { class: "title" }, t("services") + (f.providers.length ? "" : ` (${t("any_service")})`)),
+      h("div", { class: "chips" }, allProviders().map((name) =>
+        h("button", {
+          class: "chip-toggle" + (f.providers.includes(name) ? " on" : ""),
+          onclick: () => update((x) => { x.providers = toggleIn(x.providers, name); }),
+        }, name)))),
+    h("label", { class: "switch" },
+      h("input", {
+        type: "checkbox", checked: f.subsOnly, disabled: !subs.length,
+        onchange: (e) => update((x) => { x.subsOnly = e.target.checked; }),
+      }), t("only_my_subscriptions")),
+    h("div", { class: "row" },
+      h("label", {}, h("span", { class: "title" }, t("show")),
+        select(SHOW_MODES, f.show, (v) => t("show_" + v), (v) => update((x) => { x.show = v; }))),
+      h("label", {}, h("span", { class: "title" }, t("sort_by")),
+        select(SORTS, f.sort, (v) => t("sort_" + v), (v) => update((x) => { x.sort = v; })))),
+    h("div", {}, h("button", { onclick: () => update((x) => Object.assign(x, defaultFilters(), { query: x.query })) },
+      t("reset_filters"))));
+}
+
+function select(options, value, label, onChange) {
+  return h("select", { onchange: (e) => onChange(e.target.value) },
+    options.map((o) => h("option", { value: o, selected: String(o) === String(value) }, label(o))));
+}
+
+/* ------------------------------------------------------------------ films */
+function filmsView(films, subs) {
+  if (!films.length) return h("div", { class: "empty-state" }, t("no_matches"));
+  const size = state.profile.settings.page_size || films.length;
+  const pages = Math.max(1, Math.ceil(films.length / size));
+  state.page = Math.min(state.page, pages);
+  const chunk = films.slice((state.page - 1) * size, state.page * size);
+  return h("div", {},
+    h("div", { class: "grid" }, chunk.map(({ film, offers }) => card(film, offers, subs))),
+    pager(pages));
+}
+
+function card(film, offers, subs) {
+  const a = film.availability;
+  const title = displayTitle(film);
+  const poster = a?.poster
+    ? h("img", { class: "poster", src: a.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
+    : h("div", { class: "poster empty" }, "🎬");
+  const body = [h("h3", {}, title, " ", h("small", {}, `(${film.year || "?"})`))];
+  if (title !== film.name) body.push(h("div", { class: "caption" }, film.name));
+  const mine = includedIn(film, subs);
+  if (mine.length) body.push(h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })));
+  if (!a) body.push(h("div", { class: "caption" }, t("pending")));
+  else if (a.error) body.push(h("div", { class: "caption" }, t("lookup_failed")));
+  else if (!a.found) body.push(h("div", { class: "caption" }, t("not_found")));
+  else if (!a.offers.length) body.push(h("div", { class: "caption" }, t("not_available")));
+
+  for (const type of OFFER_TYPES) {
+    const group = offers.filter((o) => o.type === type);
+    if (!group.length) continue;
+    body.push(h("div", { class: "type" }, t("offer_" + type)),
+      h("div", { class: "offers" }, group.map((o) => offerChip(o, type === "flatrate" && subs.has(o.provider)))));
+  }
+  const hidden = (a?.offers?.length || 0) - offers.length;
+  if (hidden > 0) body.push(h("div", { class: "caption" }, t("hidden_offers", { count: hidden })));
+  const links = [];
+  if (film.uri) links.push(h("a", { href: film.uri, target: "_blank", rel: "noopener noreferrer" }, "Letterboxd"));
+  if (a?.link) {
+    links.push(" · ", h("a", { href: a.link, target: "_blank", rel: "noopener noreferrer" },
+      a.link.includes("justwatch") ? "JustWatch" : "TMDB"));
+  }
+  if (links.length) body.push(h("div", { class: "links" }, links));
+  return h("article", { class: "card" }, poster, h("div", { class: "body" }, body));
+}
+
+function offerChip(offer, mine) {
+  const label = offer.provider + (offer.price !== null && offer.price !== undefined ? " · " + priceLabel(offer) : "");
+  const tooltip = t("offer_on", { type: t("offer_" + offer.type), provider: offer.provider }) +
+    (offer.quality ? ` (${offer.quality})` : "");
+  const children = [offer.logo ? h("img", { src: offer.logo, alt: "", loading: "lazy" }) : null, h("span", {}, label)];
+  const cls = "offer" + (mine ? " mine" : "");
+  return offer.url && safeUrl(offer.url)
+    ? h("a", { class: cls, href: offer.url, target: "_blank", rel: "noopener noreferrer", title: tooltip }, children)
+    : h("span", { class: cls, title: tooltip }, children);
+}
+
+function pager(pages) {
+  const go = (page) => { state.page = page; render(); window.scrollTo({ top: 0 }); };
+  const size = state.profile.settings.page_size;
+  return h("div", { class: "pager" },
+    pages > 1 ? h("button", { disabled: state.page <= 1, onclick: () => go(state.page - 1) }, "‹ " + t("previous")) : null,
+    pages > 1 ? h("span", {}, t("page_x_of_y", { page: state.page, pages })) : null,
+    pages > 1 ? h("button", { disabled: state.page >= pages, onclick: () => go(state.page + 1) }, t("next") + " ›") : null,
+    h("label", { class: "row" }, h("span", { class: "caption" }, t("per_page")),
+      select(PAGE_SIZES, size, (n) => (Number(n) === 0 ? t("all") : n), async (v) => {
+        state.page = 1;
+        await saveSettings({ page_size: Number(v) });
+        render();
+      })));
+}
+
+/* ------------------------------------------------------------------ services tab */
+function servicesView(subs) {
+  if (!state.coverageType) state.coverageType = "flatrate";
+  const counts = new Map();
+  for (const film of state.profile.films) {
+    const names = new Set((film.availability?.offers || []).filter((o) => o.type === state.coverageType).map((o) => o.provider));
+    for (const name of names) counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  const rows = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const total = state.profile.films.length || 1;
+  return h("div", {},
+    h("p", { class: "note" }, t("services_caption")),
+    h("div", { class: "chips", style: "margin-bottom:10px" }, OFFER_TYPES.map((type) =>
+      h("button", {
+        class: "chip-toggle" + (state.coverageType === type ? " on" : ""),
+        onclick: () => { state.coverageType = type; render(); },
+      }, t("offer_" + type)))),
+    rows.length
+      ? h("div", { class: "coverage" }, rows.map(([name, count]) =>
+        h("div", { class: "item" },
+          h("div", { class: "head" }, h("span", {}, (subs.has(name) ? "✅ " : "") + name), h("b", {}, count)),
+          h("div", { class: "bar" }, h("div", { style: `width:${(100 * count) / total}%` })))))
+      : h("div", { class: "empty-state" }, t("no_offers_of_type")));
+}
+
+/* ------------------------------------------------------------------ settings dialog */
+function openSettings() {
+  const dialog = document.getElementById("dialog");
+  const draw = () => dialog.replaceChildren(settingsContent(draw, () => dialog.close()));
+  draw();
+  dialog.addEventListener("close", () => render(), { once: true });
+  dialog.showModal();
+}
+
+function settingsContent(redraw, close) {
+  const p = state.profile;
+  const s = p.settings;
+  const save = async (values) => {
+    try {
+      await saveSettings(values);
+      redraw();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+
+  // language + data source
+  const general = h("div", { class: "section" },
+    h("label", {}, h("span", { class: "note" }, t("language")),
+      select(Object.keys(state.config.languages), s.language, (id) => state.config.languages[id], async (v) => {
+        setLanguage(v);
+        await save({ language: v });
+      })),
+    h("label", {}, h("span", { class: "note" }, t("availability_from")),
+      select(state.config.backends, s.backend, (b) => t("backend_" + b), (v) => save({ backend: v }))));
+
+  // subscriptions
+  const subs = new Set(s.subscriptions);
+  const providers = [...new Set([...allProviders(), ...s.subscriptions])].sort((a, b) => a.localeCompare(b));
+  const extra = h("input", { type: "text", placeholder: t("add_service_placeholder") });
+  const subscriptions = h("div", { class: "section" },
+    h("h3", {}, t("my_subscriptions")),
+    h("p", { class: "note" }, t("subscriptions_help_lite")),
+    h("div", { class: "checklist" }, providers.map((name) =>
+      h("label", {}, h("input", {
+        type: "checkbox", checked: subs.has(name),
+        onchange: (e) => {
+          e.target.checked ? subs.add(name) : subs.delete(name);
+          save({ subscriptions: [...subs] });
+        },
+      }), name))),
+    h("form", {
+      class: "searchbar",
+      onsubmit: (e) => {
+        e.preventDefault();
+        if (extra.value.trim()) save({ subscriptions: [...subs, extra.value.trim()] });
+      },
+    }, extra, h("button", { type: "submit" }, "+")));
+
+  // Letterboxd sync
+  const username = h("input", {
+    type: "text", value: s.letterboxd_user, placeholder: t("lb_username_placeholder"),
+    disabled: !s.letterboxd_tos_ack, autocapitalize: "none", autocomplete: "off", spellcheck: "false",
+  });
+  const sync = h("div", { class: "section" },
+    h("h3", {}, t("watchlist")),
+    s.letterboxd_tos_ack ? h("p", { class: "note" }, t("tos_reminder")) : h("div", { class: "warning" }, rich(t("tos_warning"))),
+    s.letterboxd_tos_ack ? null : h("label", { class: "switch" },
+      h("input", { type: "checkbox", onchange: (e) => e.target.checked && save({ letterboxd_tos_ack: true }) }),
+      t("tos_ack")),
+    h("label", {}, h("span", { class: "note" }, t("lb_username")), username),
+    h("button", {
+      class: "primary", disabled: !s.letterboxd_tos_ack,
+      onclick: async () => {
+        try {
+          await saveSettings({ letterboxd_user: username.value });
+          watchStatus(await api("POST", `/profiles/${p.id}/sync`, {}));
+          toast(t("sync_started"));
+          close();
+        } catch (e) {
+          toast(e.message);
+        }
+      },
+    }, t("sync_button")),
+    s.last_sync ? h("p", { class: "note" }, t("last_sync", { when: formatDate(s.last_sync), user: s.letterboxd_user })) : null);
+
+  // CSV upload
+  const file = h("input", { type: "file", accept: ".csv,text/csv" });
+  file.addEventListener("change", async () => {
+    if (!file.files.length) return;
+    try {
+      const result = await api("POST", `/profiles/${p.id}/watchlist`, await file.files[0].text(), true);
+      toast(t("upload_done", { count: result.count }));
+      close();
+      await reloadProfile();
+      watchStatus(await api("GET", `/profiles/${p.id}/status`));
+    } catch (e) {
+      toast(e.message);
+    }
+  });
+  const upload = h("div", { class: "section" },
+    h("h3", {}, t("upload_expander")),
+    h("p", { class: "note" }, t("upload_help")),
+    file);
+
+  const refresh = h("div", { class: "section" },
+    h("button", {
+      onclick: async () => {
+        watchStatus(await api("POST", `/profiles/${p.id}/refresh`, { force: true }));
+        close();
+      },
+    }, t("refresh")),
+    h("p", { class: "note" }, t("refresh_help")));
+
+  return h("div", {},
+    h("div", { class: "dialog-head" }, h("h2", {}, `⚙️ ${t("settings")} · ${p.name}`),
+      h("button", { onclick: close, "aria-label": t("close") }, "✕")),
+    h("div", { class: "dialog-body" }, general, subscriptions, sync, upload, refresh));
+}
+
+init().catch((e) => mount(h("p", { class: "loading" }, "⚠️ " + e.message)));

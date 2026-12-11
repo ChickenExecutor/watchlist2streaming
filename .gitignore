@@ -6,3 +6,4 @@ venv/
 # your watchlist, subscriptions and the lookup cache stay local
 data/
 .streamlit/secrets.toml
+data-lite/

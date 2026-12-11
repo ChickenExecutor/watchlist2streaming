@@ -9,7 +9,10 @@ dependencies = ["streamlit>=1.50", "requests>=2.31"]
 dev = ["pytest>=8"]
 
 [tool.setuptools]
-packages = ["watchlist2streaming", "watchlist2streaming.backends"]
+packages = ["watchlist2streaming", "watchlist2streaming.backends", "watchlist2streaming.web"]
+
+[tool.setuptools.package-data]
+"watchlist2streaming.web" = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

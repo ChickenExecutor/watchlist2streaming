@@ -1,0 +1,20 @@
+[Unit]
+Description=watchlist2streaming (lightweight web server)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=@USER@
+WorkingDirectory=@APP_DIR@
+EnvironmentFile=-/etc/watchlist2streaming.env
+ExecStart=/usr/bin/python3 -m watchlist2streaming.web --data-dir @DATA_DIR@
+Restart=on-failure
+RestartSec=10
+Nice=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=@DATA_DIR@
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

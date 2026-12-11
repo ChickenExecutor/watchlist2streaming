@@ -1,0 +1,329 @@
+"""A small JSON + static-file web server for the lightweight (Raspberry Pi) version.
+
+Only the Python standard library and `requests` are needed. The browser does
+the searching, filtering and paging, so the server mostly serves stored data
+and runs refreshes in the background.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import asdict
+from http import HTTPStatus
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from .. import backends
+from ..cache import AvailabilityCache
+from ..i18n import LANGUAGES, STRINGS
+from ..watchlist import WatchlistError
+from .jobs import JobRunner, needs_refresh
+from .store import ProfileError, ProfileStore
+
+log = logging.getLogger("watchlist2streaming.web")
+
+STATIC_DIR = Path(__file__).parent / "static"
+STATIC_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+}
+MAX_BODY = 2 * 1024 * 1024  # watchlist CSVs are a few KB
+COOKIE = "w2s_auth"
+SETTABLE = {"subscriptions", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size"}
+
+
+class App:
+    """Everything the request handler needs, so tests can build one without a socket."""
+
+    def __init__(
+        self,
+        data_dir: str | Path,
+        *,
+        password: str = "",
+        tmdb_key: str = "",
+        jobs: JobRunner | None = None,
+        make_backend=None,
+    ) -> None:
+        self.data_dir = Path(data_dir)
+        self.store = ProfileStore(self.data_dir)
+        self.password = password
+        self.tmdb_key = tmdb_key
+        self.jobs = jobs or JobRunner(
+            self.store,
+            AvailabilityCache(self.data_dir / "cache.json"),
+            make_backend or backends.make_backend,
+            tmdb_key=tmdb_key,
+        )
+
+    # ------------------------------------------------------------- auth
+    def token(self) -> str:
+        return hmac.new(self.password.encode(), b"watchlist2streaming", hashlib.sha256).hexdigest()
+
+    def is_authenticated(self, cookie_header: str | None) -> bool:
+        if not self.password:
+            return True
+        cookie = SimpleCookie(cookie_header or "")
+        value = cookie[COOKIE].value if COOKIE in cookie else ""
+        return hmac.compare_digest(value, self.token())
+
+    def check_password(self, password: str) -> bool:
+        return bool(self.password) and hmac.compare_digest(password.encode(), self.password.encode())
+
+    # ------------------------------------------------------------- views
+    def config(self, authenticated: bool) -> dict:
+        available = [b for b in backends.BACKEND_IDS if b != "tmdb" or self.tmdb_key]
+        return {
+            "auth_required": bool(self.password),
+            "authenticated": authenticated,
+            "languages": LANGUAGES,
+            "backends": available,
+        }
+
+    def profile_view(self, profile_id: str) -> dict:
+        profile = self.store.get(profile_id)
+        settings = profile.settings()
+        results = profile.results()
+        stored = results.get("films") or {}
+        films = []
+        for e in profile.entries():
+            availability = stored.get(e.key)
+            films.append(
+                {
+                    "key": e.key,
+                    "name": e.name,
+                    "year": e.year,
+                    "added": e.added.isoformat() if e.added else None,
+                    "uri": e.uri,
+                    "availability": availability,  # None = not looked up yet
+                }
+            )
+        return {
+            "id": profile.id,
+            "name": profile.name,
+            "settings": asdict(settings),
+            "films": films,
+            "refreshed_at": results.get("refreshed_at"),
+            "status": self.jobs.status(profile.id),
+        }
+
+    def update_settings(self, profile_id: str, values: dict) -> dict:
+        profile = self.store.get(profile_id)
+        settings = profile.settings()
+        for key, value in values.items():
+            if key not in SETTABLE:
+                continue
+            if key == "subscriptions":
+                value = sorted({str(v)[:80] for v in value if str(v).strip()}, key=lambda v: (v.casefold(), v))[:100]
+            elif key == "backend" and value not in backends.BACKEND_IDS:
+                raise ProfileError("Unknown data source")
+            elif key == "language" and value not in LANGUAGES:
+                raise ProfileError("Unknown language")
+            elif key == "letterboxd_user":
+                value = str(value).strip().lstrip("@")
+                if value and not re.match(r"^[A-Za-z0-9_]{1,40}$", value):
+                    raise ProfileError("That doesn't look like a Letterboxd username.")
+            elif key == "letterboxd_tos_ack":
+                value = bool(value)
+            elif key == "page_size":
+                value = int(value) if int(value) in (12, 24, 48, 96, 0) else 24
+            setattr(settings, key, value)
+        profile.save_settings(settings)
+        if needs_refresh(profile):
+            self.jobs.enqueue(profile.id)
+        return asdict(settings)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "watchlist2streaming"
+    app: App  # set by make_server
+
+    # ------------------------------------------------------------- plumbing
+    def log_message(self, fmt: str, *args: Any) -> None:
+        log.debug("%s - %s", self.address_string(), fmt % args)
+
+    def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, data: object, status: int = 200, headers: dict | None = None) -> None:
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self._send(status, body, "application/json; charset=utf-8", headers)
+
+    def _error(self, status: int, message: str) -> None:
+        self._json({"error": message}, status)
+
+    def _body(self) -> bytes:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY:
+            raise ValueError("Request too large")
+        return self.rfile.read(length) if length else b""
+
+    def _json_body(self) -> dict:
+        try:
+            data = json.loads(self._body() or b"{}")
+        except json.JSONDecodeError as exc:
+            raise ValueError("Invalid JSON") from exc
+        if not isinstance(data, dict):
+            raise ValueError("Invalid JSON")
+        return data
+
+    # ------------------------------------------------------------- routing
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+    def do_GET(self) -> None:
+        self._dispatch("GET")
+
+    def do_POST(self) -> None:
+        self._dispatch("POST")
+
+    def do_PUT(self) -> None:
+        self._dispatch("PUT")
+
+    def _dispatch(self, method: str) -> None:
+        path = self.path.split("?", 1)[0]
+        try:
+            if method == "GET" and path in STATIC_FILES:
+                name, content_type = STATIC_FILES[path]
+                return self._send(200, (STATIC_DIR / name).read_bytes(), content_type)
+            if not path.startswith("/api/"):
+                return self._error(404, "Not found")
+            return self._api(method, path[4:])
+        except ProfileError as exc:
+            self._error(404 if str(exc) == "Unknown profile" else 400, str(exc))
+        except (ValueError, WatchlistError) as exc:
+            self._error(400, str(exc))
+        except Exception:  # pragma: no cover - last resort
+            log.exception("Request failed: %s %s", method, path)
+            self._error(500, "Internal error")
+
+    def _api(self, method: str, path: str) -> None:
+        app = self.app
+        authenticated = app.is_authenticated(self.headers.get("Cookie"))
+
+        if method == "GET" and path == "/config":
+            return self._json(app.config(authenticated))
+        if method == "GET" and path == "/i18n":
+            return self._json(STRINGS)
+        if method == "POST" and path == "/login":
+            password = str(self._json_body().get("password", ""))
+            if not app.check_password(password):
+                time.sleep(1)  # slow down guessing
+                return self._error(403, "Wrong password")
+            cookie = f"{COOKIE}={app.token()}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"
+            return self._json({"ok": True}, headers={"Set-Cookie": cookie})
+
+        if not authenticated:
+            return self._error(401, "Login required")
+
+        if path == "/profiles":
+            if method == "GET":
+                return self._json(app.store.list())
+            if method == "POST":
+                profile = app.store.create(str(self._json_body().get("name", "")))
+                return self._json({"id": profile.id, "name": profile.name}, 201)
+
+        m = re.fullmatch(r"/profiles/([a-z0-9-]{1,40})(/[a-z]+)?", path)
+        if not m:
+            return self._error(404, "Not found")
+        pid, action = m.group(1), m.group(2) or ""
+
+        if method == "GET" and action == "":
+            return self._json(app.profile_view(pid))
+        if method == "GET" and action == "/status":
+            app.store.get(pid)
+            return self._json(app.jobs.status(pid))
+        if method == "PUT" and action == "/settings":
+            return self._json(app.update_settings(pid, self._json_body()))
+        if method == "POST" and action == "/watchlist":
+            entries = app.store.get(pid).save_watchlist(self._body())
+            app.jobs.enqueue(pid)
+            return self._json({"count": len(entries)})
+        if method == "POST" and action == "/sync":
+            profile = app.store.get(pid)
+            settings = profile.settings()
+            if not settings.letterboxd_tos_ack:
+                return self._error(400, "Confirm the Letterboxd Terms of Use notice first.")
+            if not settings.letterboxd_user:
+                return self._error(400, "Enter your Letterboxd username first.")
+            return self._json(app.jobs.enqueue(pid, sync=True))
+        if method == "POST" and action == "/refresh":
+            app.store.get(pid)
+            return self._json(app.jobs.enqueue(pid, force=bool(self._json_body().get("force"))))
+        return self._error(404, "Not found")
+
+
+def make_server(app: App, host: str, port: int) -> ThreadingHTTPServer:
+    handler = type("BoundHandler", (Handler,), {"app": app})
+    server = ThreadingHTTPServer((host, port), handler)
+    server.daemon_threads = True
+    return server
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Lightweight watchlist2streaming web server")
+    parser.add_argument("--host", default=os.environ.get("W2S_HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("W2S_PORT", "8080")))
+    parser.add_argument("--data-dir", default=os.environ.get("W2S_DATA_DIR", "data-lite"))
+    parser.add_argument(
+        "--refresh-hour",
+        type=int,
+        default=int(os.environ.get("W2S_REFRESH_HOUR", "4")),
+        help="Hour of the nightly refresh (0-23), or -1 to turn it off",
+    )
+    parser.add_argument("--workers", type=int, default=int(os.environ.get("W2S_WORKERS", "3")))
+    parser.add_argument("-v", "--verbose", action="store_true")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    password = os.environ.get("W2S_PASSWORD", "")
+    tmdb_key = os.environ.get("TMDB_API_KEY", "")
+    data_dir = Path(args.data_dir)
+    store = ProfileStore(data_dir)
+    jobs = JobRunner(
+        store,
+        AvailabilityCache(data_dir / "cache.json"),
+        backends.make_backend,
+        tmdb_key=tmdb_key,
+        max_workers=max(1, args.workers),
+        refresh_hour=None if args.refresh_hour < 0 else args.refresh_hour,
+    )
+    app = App(data_dir, password=password, tmdb_key=tmdb_key, jobs=jobs)
+    jobs.start()
+    for profile in store.all():  # pick up films added while the server was off
+        if needs_refresh(profile):
+            jobs.enqueue(profile.id)
+
+    server = make_server(app, args.host, args.port)
+    log.info(
+        "Serving on http://%s:%s (data: %s, password %s)",
+        args.host, args.port, data_dir.resolve(), "on" if password else "off",
+    )
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass

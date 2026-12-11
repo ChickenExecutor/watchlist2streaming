@@ -20,7 +20,26 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
   your watchlist films each service carries (useful for picking a subscription).
 - Results are cached for 24 h in `data/cache.json`. Use **Refresh availability** to fetch them again.
 
-## Setup
+## Two versions
+
+| | Streamlit app (`app.py`) | Lightweight web version (`python -m watchlist2streaming.web`) |
+| --- | --- | --- |
+| Best for | your own computer | a Raspberry Pi (even a Zero), several people, phones |
+| Needs | Streamlit (+ pandas, pyarrow) | only Python 3.10+ and `requests` |
+| Profiles | one | one per person, optional password |
+| Updates | when you open it | nightly in the background, or on demand |
+
+The lightweight version is described in [docs/raspberry-pi.md](docs/raspberry-pi.md). To try it
+on any computer:
+
+```bash
+pip install -r requirements-lite.txt
+python -m watchlist2streaming.web --port 8080
+```
+
+Then open http://localhost:8080.
+
+## Setup (Streamlit app)
 
 Requires Python 3.10+.
 
@@ -85,6 +104,9 @@ watchlist2streaming/
   cache.py, settings.py         local JSON storage
   filters.py                    search / filter logic used by the GUI
   i18n.py                       English and German interface texts
+  web/                          lightweight version: server.py (HTTP + JSON API), jobs.py
+                                (background refreshes), store.py (profiles), static/ (web page)
+deploy/pi/                      Raspberry Pi install script and systemd service
 tests/                          pytest suite (no network needed)
 ```
 
