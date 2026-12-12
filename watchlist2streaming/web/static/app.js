@@ -336,7 +336,10 @@ function stopNight() {
 function watchStatus(status) {
   stopPolling();
   if (!state.profile) return;
-  const wasBusy = ["queued", "running"].includes(state.profile.status?.state);
+  const before = state.profile.status || {};
+  const wasBusy = ["queued", "running"].includes(before.state);
+  // a refresh can finish between two looks (e.g. all titles cached): notice it by its end time
+  const finishedSince = status.finished_at && status.finished_at !== before.finished_at;
   state.profile.status = status;
   renderStatus();
   if (["queued", "running"].includes(status.state)) {
@@ -345,7 +348,7 @@ function watchStatus(status) {
         watchStatus(await api("GET", `/profiles/${state.profile.id}/status`));
       } catch { /* keep the page usable if the Pi hiccups */ }
     }, 2000);
-  } else if (wasBusy) {
+  } else if (wasBusy || finishedSince) {
     reloadProfile();
   }
 }
@@ -437,7 +440,9 @@ async function setSimplify(on) {
 function displayTitle(film) {
   const a = film.availability;
   // the data source's title only when it is in the interface language (JustWatch: German only)
-  const localized = state.lang !== "en" && state.profile?.titles_language === state.lang;
+  // movie night cards carry their own: they may come from another profile's results
+  const titlesLanguage = film.titles_language ?? state.profile?.titles_language;
+  const localized = state.lang !== "en" && titlesLanguage === state.lang;
   return localized && a && a.found && a.title ? a.title : film.name;
 }
 

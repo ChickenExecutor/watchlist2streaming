@@ -198,7 +198,9 @@ class NightStore:
 
         films: dict[str, dict] = {}
         for profile in profiles:
-            stored = profile.results().get("films") or {}
+            results = profile.results()
+            stored = results.get("films") or {}
+            titles_language = (results.get("language") or "")[:2].lower()
             settings = profile.settings()
             show_rating = self.ratings is not None and self.wants_ratings(settings)
             for entry in profile.entries():
@@ -215,6 +217,7 @@ class NightStore:
                         "year": entry.year,
                         "uri": entry.uri,
                         "availability": availability,
+                        "titles_language": titles_language,  # of availability.title
                         "rating": None,
                         "on_lists_of": [],
                     }

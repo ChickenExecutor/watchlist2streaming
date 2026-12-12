@@ -198,11 +198,10 @@ def test_tmdb_offered_and_used_when_key_is_set(tmp_path):
 
 
 def test_more_languages_and_title_language(tmp_path):
-    from watchlist2streaming.backends import TMDB_LANGUAGES
+    from watchlist2streaming.backends import backend_language
 
     def factory(backend_id, *, tmdb_key="", country="DE", language="en"):
-        # like make_backend: TMDB in the profile's language, JustWatch always German
-        return FakeBackend(TMDB_LANGUAGES[language] if backend_id == "tmdb" else "de")
+        return FakeBackend(backend_language(backend_id, language))  # like make_backend
 
     store = ProfileStore(tmp_path)
     jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), factory,
@@ -221,7 +220,9 @@ def test_more_languages_and_title_language(tmp_path):
     assert needs_refresh(store.get("anna"))  # TMDB titles are fetched again in Ukrainian
     app.update_settings("anna", {"backend": "justwatch"})
     jobs.run("anna")
-    assert app.profile_view("anna")["titles_language"] == "de"
+    assert app.profile_view("anna")["titles_language"] == "uk"
+    app.update_settings("anna", {"language": "nl"})
+    assert needs_refresh(store.get("anna"))  # JustWatch titles follow the language too
 
     with pytest.raises(ValueError):
         app.update_settings("anna", {"language": "xx"})
@@ -419,6 +420,7 @@ def test_movie_night(tmp_path, monkeypatch):
         heat = joined["films"]["heat|1995"]
         assert heat["on_lists_of"] == ["Ben"] and joined["films"]["se7en|1995"]["on_lists_of"] == ["Anna", "Ben"]
         assert "the lighthouse|2019" not in joined["films"]  # rent only
+        assert "titles_language" in heat  # the card's title may be in Ben's language
 
         # everyone sees the same order
         a_view = anna.get(a_url + "/night/" + code).json()

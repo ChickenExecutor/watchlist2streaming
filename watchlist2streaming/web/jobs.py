@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Callable
 
 from .. import letterboxd
-from ..backends import TMDB_LANGUAGES
+from ..backends import backend_language
 from ..backends.base import Backend
 from ..cache import AvailabilityCache
 from ..ratings import RatingCache, fetch_ratings, film_url
@@ -191,7 +191,7 @@ def needs_refresh(profile: Profile, ratings: RatingCache | None = None, tmdb_ava
     backend = effective_backend(settings, tmdb_available)
     if results.get("backend") != backend:
         return True
-    if backend == "tmdb" and results.get("language") != TMDB_LANGUAGES.get(settings.language):
-        return True  # TMDB titles are fetched in the profile's language
+    if results.get("language") != backend_language(backend, settings.language):
+        return True  # titles are fetched in the profile's language
     films = results.get("films") or {}
     return any(e.key not in films for e in profile.entries())
