@@ -81,6 +81,17 @@ class NightStore:
         night = self._nights.get(str(code).strip().upper())
         if night is None:
             raise NightError("Movie night not found. Check the code; it may have ended.")
+        gone = [p for p in night["participants"] if not self.store.exists(p)]
+        for pid in gone:  # deleted profiles don't hold up matches
+            night["participants"].remove(pid)
+            night["answers"].pop(pid, None)
+        if gone:
+            if not night["participants"]:
+                del self._nights[night["code"]]
+                raise NightError("Movie night not found. Check the code; it may have ended.")
+            if night["host"] in gone:
+                night["host"] = night["participants"][0]
+            self._save()
         if profile_id is not None and profile_id not in night["participants"]:
             raise NightError("You are not part of this movie night.")
         return night
@@ -129,6 +140,14 @@ class NightStore:
             elif night["host"] == profile_id:
                 night["host"] = night["participants"][0]
             self._save()
+
+    def remove_profile(self, profile_id: str) -> None:
+        """Take a deleted profile out of every movie night."""
+        for code in self.nights_of(profile_id):
+            try:
+                self.leave(code, profile_id)
+            except NightError:
+                pass
 
     def answer(self, code: str, profile_id: str, key: str, yes: bool) -> dict:
         with self._lock:

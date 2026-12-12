@@ -219,6 +219,12 @@ class App:
             "nights": self.nights.nights_of(profile.id),
         }
 
+    def delete_profile(self, profile_id: str) -> None:
+        self.store.delete(profile_id)
+        self.nights.remove_profile(profile_id)
+        self.jobs.forget(profile_id)
+        log.info("Deleted profile %s", profile_id)
+
     def update_settings(self, profile_id: str, values: dict) -> dict:
         profile = self.store.get(profile_id)
         settings = profile.settings()
@@ -396,6 +402,16 @@ class Handler(BaseHTTPRequestHandler):
         if not app.profile_unlocked(profile, self.headers.get("Cookie")):
             return self._error(403, "Profile locked", locked=True)
 
+        if method == "POST" and action == "/delete":
+            if profile.has_password():
+                key = "profile:" + pid
+                if self._too_many(key):
+                    return None
+                if not profile.check_password(str(self._json_body().get("password", ""))):
+                    app.throttle.fail(key)
+                    return self._error(403, "Wrong password")
+            app.delete_profile(pid)
+            return self._json({"ok": True}, headers={"Set-Cookie": self._cookie(cookie_name, "", 0)})
         if method == "POST" and action == "/lock":
             return self._json({"ok": True}, headers={"Set-Cookie": self._cookie(cookie_name, "", 0)})
         if method == "PUT" and action == "/password":
@@ -528,6 +544,21 @@ def reset_password(data_dir: Path, name: str) -> None:
     print(f"Password for {profile.name} changed. Devices that were logged in need the new password.")
 
 
+def delete_profile_command(data_dir: Path, name: str) -> None:
+    import sys
+
+    store = ProfileStore(data_dir)
+    try:
+        profile = store.find(name)
+    except ProfileError:
+        sys.exit(f"No profile called {name!r} in {data_dir}")
+    answer = input(f"Delete {profile.name} with its watchlist and settings? Type the name to confirm: ")
+    if answer.strip().casefold() != profile.name.casefold():
+        sys.exit("Nothing deleted.")
+    store.delete(profile.id)
+    print(f"Deleted {profile.name}.")
+
+
 def main(argv: list[str] | None = None) -> None:
     env_file = PROJECT_DIR / "w2s.env"
     loaded_env = load_env_file(env_file)
@@ -552,8 +583,16 @@ def main(argv: list[str] | None = None) -> None:
         metavar="PROFILE",
         help="Set a new password for a profile (by name or id) and exit, e.g. when it was forgotten",
     )
+    parser.add_argument(
+        "--delete-profile",
+        metavar="PROFILE",
+        help="Delete a profile (by name or id) with all its data and exit",
+    )
     args = parser.parse_args(argv)
 
+    if args.delete_profile:
+        delete_profile_command(Path(args.data_dir), args.delete_profile)
+        return
     if args.reset_password:
         reset_password(Path(args.data_dir), args.reset_password)
         return

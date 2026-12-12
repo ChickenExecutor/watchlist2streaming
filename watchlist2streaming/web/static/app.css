@@ -211,3 +211,9 @@ footer { font-size: .75rem; color: var(--muted); margin-top: 24px; text-align: c
 .match-box img, .match-box .thumb { width: 140px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; margin: 8px auto; display: grid; place-items: center; background: rgba(128,128,128,.12); }
 .match-title { font-size: 1.6rem; font-weight: 800; color: #1a9b48; }
 @keyframes pop { from { transform: scale(.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* delete profile */
+.danger-details { margin-top: 12px; }
+.danger-details summary { cursor: pointer; color: #d4351c; }
+.danger-zone { margin-top: 8px; padding: 10px; border: 1px solid #d4351c; border-radius: 10px; }
+button.danger { background: #d4351c; border-color: #d4351c; color: #fff; }

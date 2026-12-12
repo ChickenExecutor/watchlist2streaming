@@ -18,6 +18,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
 import unicodedata
 from dataclasses import dataclass
@@ -195,6 +196,9 @@ class ProfileStore:
                 return self._profile(entry)
         raise ProfileError("Unknown profile")
 
+    def exists(self, profile_id: str) -> bool:
+        return any(e["id"] == profile_id for e in self._index())
+
     def all(self) -> list[Profile]:
         return [self._profile(e) for e in self._index()]
 
@@ -204,6 +208,19 @@ class ProfileStore:
             if name_or_id in (entry["id"],) or entry.get("name", "").casefold() == name_or_id.casefold():
                 return self._profile(entry)
         raise ProfileError("Unknown profile")
+
+    def delete(self, profile_id: str) -> None:
+        """Remove a profile and everything stored for it (watchlist, settings, results, password)."""
+        with self._lock:
+            index = self._index()
+            entry = next((p for p in index if p["id"] == profile_id), None)
+            if entry is None:
+                raise ProfileError("Unknown profile")
+            profile = self._profile(entry)
+            _write_json(self.index_path, [p for p in index if p["id"] != profile_id])  # gone from the list first
+            with profile.lock:
+                shutil.rmtree(profile.dir, ignore_errors=True)
+            self._profile_locks.pop(profile_id, None)
 
     def create(self, name: str, password: str) -> Profile:
         name = " ".join(name.split())[:40]
@@ -223,6 +240,8 @@ class ProfileStore:
                 pid, n = f"{base[:36]}-{n}", n + 1
             entry = {"id": pid, "name": name}
             profile = self._profile(entry)
+            if profile.dir.exists():  # left over from a deleted profile with the same id
+                shutil.rmtree(profile.dir)
             profile.dir.mkdir(parents=True, exist_ok=True)
             profile.set_password(password)  # before the profile becomes visible
             index.append(entry)

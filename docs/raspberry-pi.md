@@ -124,6 +124,13 @@ cd ~/watchlist2streaming && python3 -m watchlist2streaming.web --data-dir data-l
 It asks for the new password twice. Use the data folder from your install (`data-lite` in the
 project folder unless you set `W2S_DATA_DIR`).
 
+Deleting a profile: everyone can delete their own in *Settings → Profile → Delete profile* (asks for
+the profile password). To delete one from the command line, e.g. when its password is forgotten:
+
+```bash
+cd ~/watchlist2streaming && python3 -m watchlist2streaming.web --data-dir data-lite --delete-profile "Name"
+```
+
 ## Maintenance
 
 ```bash

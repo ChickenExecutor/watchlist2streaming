@@ -63,6 +63,10 @@ class JobRunner:
             current = self._status.setdefault(profile_id, {"state": "idle"})
             current.update(values)
 
+    def forget(self, profile_id: str) -> None:
+        with self._lock:
+            self._status.pop(profile_id, None)
+
     # ------------------------------------------------------------- queueing
     def enqueue(self, profile_id: str, *, sync: bool = False, force: bool = False) -> dict:
         with self._lock:
@@ -137,6 +141,9 @@ class JobRunner:
         results = lookup_all(
             entries, backend, self.cache, refresh=force, max_workers=self.max_workers, progress=progress
         )
+        if not self.store.exists(profile_id):  # deleted while it was being looked up
+            self.forget(profile_id)
+            return
         profile.save_results(settings.backend, getattr(backend, "language", ""), results)
 
         if self.ratings is not None and wants_ratings(settings):

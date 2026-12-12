@@ -1138,6 +1138,34 @@ function openSettings() {
   dialog.showModal();
 }
 
+function deleteProfileForm(p, close) {
+  const password = h("input", { type: "password", placeholder: t("password"), autocomplete: "current-password" });
+  const form = h("form", {
+    class: "stack danger-zone",
+    onsubmit: async (event) => {
+      event.preventDefault();
+      if (!confirm(t("delete_profile_confirm", { name: p.name }))) return;
+      try {
+        await api("POST", `/profiles/${p.id}/delete`, { password: password.value });
+      } catch (e) {
+        password.select();
+        return toast(e.message === "Wrong password" ? t("login_failed") : e.message);
+      }
+      for (const key of ["w2s.filters." + p.id, "w2s.swipe." + p.id, "w2s.night." + p.id]) {
+        localStorage.removeItem(key);
+        sessionStorage.removeItem(key);
+      }
+      close();
+      toast(t("profile_deleted", { name: p.name }));
+      await switchProfile();
+    },
+  },
+  h("span", { class: "note" }, t("delete_profile_note")),
+  p.has_password ? password : null,
+  h("button", { type: "submit", class: "danger" }, t("delete_profile")));
+  return h("details", { class: "danger-details" }, h("summary", {}, t("delete_profile")), form);
+}
+
 function settingsContent(redraw, close) {
   const p = state.profile;
   const s = p.settings;
@@ -1226,7 +1254,8 @@ function settingsContent(redraw, close) {
         close();
         await switchProfile();
       },
-    }, t("log_out_profile")));
+    }, t("log_out_profile")),
+    deleteProfileForm(p, close));
 
   // Letterboxd sync
   const username = h("input", {

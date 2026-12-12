@@ -230,6 +230,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "new_password": "New password",
         "password_changed": "Password changed. Other devices need the new password.",
         "log_out_profile": "Log out of this profile",
+        "delete_profile": "Delete profile",
+        "delete_profile_note": (
+            "Deletes this profile with its watchlist, settings and subscriptions for good, and takes it "
+            "out of movie nights. Enter the profile password to confirm."
+        ),
+        "delete_profile_confirm": "Really delete {name}? This can't be undone.",
+        "profile_deleted": "{name} was deleted.",
         "backend_unavailable": "not set up",
         "tmdb_not_configured": "TMDB needs an API key on the server: set TMDB_API_KEY in w2s.env (desktop) or /etc/watchlist2streaming.env (Pi), then restart the server.",
         "date_format": "%Y-%m-%d %H:%M",
@@ -458,6 +465,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "new_password": "Neues Passwort",
         "password_changed": "Passwort geändert. Andere Geräte brauchen das neue Passwort.",
         "log_out_profile": "Von diesem Profil abmelden",
+        "delete_profile": "Profil löschen",
+        "delete_profile_note": (
+            "Löscht dieses Profil mit Watchlist, Einstellungen und Abos endgültig und nimmt es aus "
+            "Filmabenden heraus. Gib zur Bestätigung das Profil-Passwort ein."
+        ),
+        "delete_profile_confirm": "{name} wirklich löschen? Das lässt sich nicht rückgängig machen.",
+        "profile_deleted": "{name} wurde gelöscht.",
         "backend_unavailable": "nicht eingerichtet",
         "tmdb_not_configured": "TMDB braucht einen API-Schlüssel auf dem Server: TMDB_API_KEY in w2s.env (Desktop) oder /etc/watchlist2streaming.env (Pi) eintragen und den Server neu starten.",
         "date_format": "%d.%m.%Y %H:%M",

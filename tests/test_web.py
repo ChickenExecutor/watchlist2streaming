@@ -442,3 +442,52 @@ def test_movie_night_join_is_throttled(tmp_path, monkeypatch):
         assert codes == [400, 400, 400, 429]
     finally:
         server.shutdown()
+
+
+def test_delete_profile(tmp_path):
+    server, anna, base = start(tmp_path, backend=StreamingBackend)
+    ben = requests.Session()
+    ben.trust_env = False
+    try:
+        a_url, b_url = base + "/api/profiles/anna", base + "/api/profiles/ben"
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        anna.post(a_url + "/watchlist", data=SAMPLE_CSV.read_bytes())
+        wait_idle(anna, a_url)
+        code = anna.post(a_url + "/night", json={}).json()["code"]
+        ben.post(b_url + "/night", json={"code": code})
+
+        # only from an unlocked profile, and only with its password
+        assert ben.post(a_url + "/delete", json={"password": "anna-pw"}).status_code == 403
+        assert anna.post(a_url + "/delete", json={"password": "wrong"}).status_code == 403
+        assert (tmp_path / "profiles" / "anna" / "watchlist.csv").exists()
+
+        r = anna.post(a_url + "/delete", json={"password": "anna-pw"})
+        assert r.status_code == 200 and "Max-Age=0" in r.headers["Set-Cookie"]
+        assert [p["name"] for p in anna.get(base + "/api/profiles").json()] == ["Ben"]
+        assert not (tmp_path / "profiles" / "anna").exists()
+        assert anna.get(a_url).status_code == 404
+        night = ben.get(b_url + "/night/" + code).json()
+        assert [p["name"] for p in night["participants"]] == ["Ben"]
+        assert night["total"] == 0  # Anna's films left with her
+
+        # the name can be used again, starting empty
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "new-pw"})
+        assert anna.get(a_url).json()["films"] == []
+    finally:
+        server.shutdown()
+
+
+def test_delete_profile_command(tmp_path, monkeypatch, capsys):
+    from watchlist2streaming.web import server as server_module
+
+    store = ProfileStore(tmp_path)
+    store.create("Anna", "anna-pw")
+    monkeypatch.setattr("builtins.input", lambda prompt="": "nope")
+    with pytest.raises(SystemExit):
+        server_module.main(["--data-dir", str(tmp_path), "--delete-profile", "anna"])
+    assert store.exists("anna")
+    monkeypatch.setattr("builtins.input", lambda prompt="": "anna")
+    server_module.main(["--data-dir", str(tmp_path), "--delete-profile", "Anna"])
+    assert not store.exists("anna") and not (tmp_path / "profiles" / "anna").exists()
+    assert "Deleted Anna" in capsys.readouterr().out
