@@ -156,7 +156,7 @@ def test_reviews_trailers_and_the_store_are_left_out():
     assert matcher.find(["Heat"], 1995) is None
     assert matcher.find(["The Interview"], 2014)["id"] == "o"  # the word is the film's title
     assert matcher.find(["Berlin Ost"], 1990)["id"] == "b"
-    assert youtube.parse_duration("PT1H2M3.5S") == pytest.approx(62.06, abs=0.01)
+    assert youtube.parse_duration("PT1H2M3.5S") == pytest.approx(62.05)
 
 
 def test_sources_from_links_handles_and_playlists():
