@@ -69,6 +69,20 @@ query GetSearchTitles(
 """
 
 
+TITLE_QUERY = """
+query GetTitleNode($id: ID!, $country: Country!, $language: Language!) {
+  node(id: $id) {
+    ... on MovieOrShow {
+      content(country: $country, language: $language) {
+        title
+        posterUrl(profile: S332, format: JPG)
+      }
+    }
+  }
+}
+"""
+
+
 def _image(path: str | None) -> str | None:
     if not path:
         return None
@@ -88,6 +102,7 @@ class JustWatchBackend:
         self.country = country
         self.language = language
         self.session = session or new_session()
+        self._localize_broken = False  # set when JustWatch refuses the title-only query
 
     def _query(self, title: str, language: str) -> dict:
         payload = {
@@ -165,4 +180,22 @@ class JustWatchBackend:
             poster=_image(content.get("posterUrl")),
             link=f"{SITE}{full_path}" if full_path else None,
             offers=dedupe_offers(offers),
+            ref=node.get("id"),
         )
+
+    def localize(self, ref: str) -> dict:
+        """Title and poster in this language, without the offers (a much smaller answer)."""
+        if self._localize_broken:
+            raise RuntimeError("JustWatch title query unavailable")
+        payload = {
+            "operationName": "GetTitleNode",
+            "query": TITLE_QUERY,
+            "variables": {"id": ref, "country": self.country, "language": self.language},
+        }
+        data = request_with_retry(self.session, "POST", GRAPHQL_URL, json=payload).json()
+        content = ((data.get("data") or {}).get("node") or {}).get("content")
+        if data.get("errors") or not content:
+            # the undocumented API may not take this query (or this language): stop asking
+            self._localize_broken = True
+            raise RuntimeError("JustWatch title query failed")
+        return {"title": content.get("title"), "poster": _image(content.get("posterUrl"))}

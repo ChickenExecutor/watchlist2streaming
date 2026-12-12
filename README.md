@@ -14,7 +14,8 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
   Portuguese, Ukrainian, Russian, Arabic and Persian (Arabic and Persian are laid out right to
   left). Cards show the film title in the chosen language (from TMDB or JustWatch, whichever
   you use), with the Letterboxd title underneath. Films with no translated title keep their
-  original one. The translations
+  original one. Switching language only fetches the new titles; availability is reused
+  from the last check. The translations
   other than German were machine-written: corrections from native speakers are welcome
   (`watchlist2streaming/locales/<code>.json`).
 - **Search** by title or year.

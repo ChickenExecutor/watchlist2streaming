@@ -111,4 +111,10 @@ class TMDBBackend:
             poster=f"{IMAGES}/w342{poster}" if poster else None,
             link=region.get("link") or f"https://www.themoviedb.org/movie/{movie['id']}",
             offers=dedupe_offers(offers),
+            ref=str(movie["id"]),
         )
+
+    def localize(self, ref: str) -> dict:
+        details = self._get(f"/movie/{int(ref)}", language=self.language)
+        poster = details.get("poster_path")
+        return {"title": details.get("title"), "poster": f"{IMAGES}/w342{poster}" if poster else None}
