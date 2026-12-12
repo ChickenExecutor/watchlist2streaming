@@ -187,8 +187,7 @@ function renderProfileChooser() {
     h("form", { class: "stack", onsubmit: create },
       h("h3", {}, t("new_profile")), name, password,
       h("button", { class: "primary", type: "submit" }, t("create"))),
-    error,
-    languagePicker(() => renderProfileChooser())));
+    error));
 }
 
 function profileName(id) {
@@ -246,12 +245,24 @@ function renderSetPassword() {
   first.focus();
 }
 
-function languagePicker(onChange) {
-  return h("select", {
-    "aria-label": "Language / Sprache",
-    onchange: (e) => { setLanguage(e.target.value); onChange(); },
+// Language menu in the profile's header: a 🌐 button over an invisible native <select>,
+// so phones show their own picker. The choice is saved to the profile.
+function languagePicker() {
+  const menu = h("select", {
+    title: t("language"),
+    "aria-label": t("language"),
+    onchange: async (e) => {
+      setLanguage(e.target.value);
+      render();
+      try {
+        await saveSettings({ language: e.target.value });
+      } catch (err) {
+        toast(err.message);
+      }
+    },
   }, Object.entries(state.config.languages).map(([id, name]) =>
     h("option", { value: id, selected: id === state.lang }, name)));
+  return h("label", { class: "icon-btn lang-btn" }, "🌐", menu);
 }
 
 function mount(node) {
@@ -482,6 +493,7 @@ function render() {
 
   const header = h("header", {},
     h("h1", {}, "🎬 " + t("app_name")),
+    languagePicker(),
     h("button", { class: "icon-btn", title: t("profile"), onclick: switchProfile }, "👤 " + p.name),
     h("button", { class: "icon-btn", title: t("settings"), "aria-label": t("settings"), onclick: openSettings }, "⚙️"));
 
