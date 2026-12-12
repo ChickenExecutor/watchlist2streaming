@@ -141,13 +141,16 @@ def test_more_languages_and_right_to_left(app, tmp_path):
     # TMDB answers in the chosen language
     assert any("American Psycho (AR)" in m.value for m in app.markdown)
 
-    # JustWatch only knows German titles, so other languages keep Letterboxd's title
+    # JustWatch titles follow the language too
     app.selectbox(key="language").set_value("fr").run()
     app.radio(key="backend").set_value("justwatch").run()
     assert not app.exception
     assert not any("direction: rtl" in m.value for m in app.markdown)
+    assert any("American Psycho (FR)" in m.value for m in app.markdown)
+
+    # English keeps Letterboxd's titles
+    app.selectbox(key="language").set_value("en").run()
     assert not any("American Psycho (" in m.value for m in app.markdown)
-    assert any("**American Psycho**" in m.value for m in app.markdown)
 
 
 def test_films_per_page(app, tmp_path):

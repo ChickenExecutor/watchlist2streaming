@@ -6,7 +6,7 @@ from .tmdb import TMDBBackend
 
 BACKEND_IDS = ("tmdb", "justwatch")  # the first one is the default
 
-__all__ = ["Backend", "BACKEND_IDS", "JustWatchBackend", "TMDBBackend", "make_backend"]
+__all__ = ["Backend", "BACKEND_IDS", "JustWatchBackend", "TMDBBackend", "backend_language", "make_backend"]
 
 
 TMDB_LANGUAGES = {
@@ -24,12 +24,19 @@ TMDB_LANGUAGES = {
 }
 
 
+def backend_language(backend_id: str, language: str) -> str:
+    """The language code a backend is asked for, for an interface language (en, de, fr, ...)."""
+    if backend_id == "tmdb":
+        return TMDB_LANGUAGES.get(language, "en-US")
+    return language if language in TMDB_LANGUAGES else "en"
+
+
 def make_backend(
     backend_id: str, *, tmdb_key: str | None = None, country: str = "DE", language: str = "en"
 ) -> Backend:
-    """Build a backend. `language` (en/de) sets the language of titles and posters where supported."""
+    """Build a backend. `language` (en, de, fr, ...) sets the language of titles and posters."""
     if backend_id == "tmdb":
-        return TMDBBackend(tmdb_key or "", country=country, language=TMDB_LANGUAGES.get(language, "en-US"))
+        return TMDBBackend(tmdb_key or "", country=country, language=backend_language("tmdb", language))
     if backend_id == "justwatch":
-        return JustWatchBackend(country=country)
+        return JustWatchBackend(country=country, language=backend_language("justwatch", language))
     raise ValueError(f"Unknown backend: {backend_id}")

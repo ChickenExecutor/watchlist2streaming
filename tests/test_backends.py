@@ -185,6 +185,29 @@ def test_justwatch_lookup_parses_offers_and_prices():
     assert sent["searchTitlesFilter"]["searchQuery"] == "Heat"
 
 
+def test_justwatch_asks_in_the_chosen_language_and_falls_back_to_english():
+    def answer(method, url, kwargs):
+        if kwargs["json"]["variables"]["language"] == "fa":
+            return FakeResponse({"errors": [{"message": "unknown language"}]})
+        return FakeResponse(JW_RESPONSE)
+
+    session = FakeSession(answer)
+    assert JustWatchBackend(language="fr", session=session).lookup("Heat", 1995).found
+    assert session.calls[-1][2]["json"]["variables"]["language"] == "fr"
+
+    assert JustWatchBackend(language="fa", session=session).lookup("Heat", 1995).found
+    assert [c[2]["json"]["variables"]["language"] for c in session.calls[-2:]] == ["fa", "en"]
+
+
+def test_backend_language():
+    from watchlist2streaming.backends import backend_language, make_backend
+
+    assert backend_language("tmdb", "pt") == "pt-BR"
+    assert backend_language("justwatch", "uk") == "uk"
+    assert backend_language("justwatch", "xx") == "en"
+    assert make_backend("justwatch", language="fr").language == "fr"
+
+
 def test_justwatch_graphql_error_raises():
     session = FakeSession(lambda m, u, k: FakeResponse({"errors": [{"message": "boom"}]}))
     try:

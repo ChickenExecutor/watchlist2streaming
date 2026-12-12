@@ -12,8 +12,9 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
     It uses JustWatch's unofficial API, so it can break without notice.
 - **11 interface languages** (sidebar, top): English, German, French, Spanish, Italian, Dutch,
   Portuguese, Ukrainian, Russian, Arabic and Persian (Arabic and Persian are laid out right to
-  left). With TMDB, cards show the film title in the chosen language, with the Letterboxd title
-  underneath; JustWatch only has German titles, so it does this in German only. The translations
+  left). Cards show the film title in the chosen language (from TMDB or JustWatch, whichever
+  you use), with the Letterboxd title underneath. Films with no translated title keep their
+  original one. The translations
   other than German were machine-written: corrections from native speakers are welcome
   (`watchlist2streaming/locales/<code>.json`).
 - **Search** by title or year.
