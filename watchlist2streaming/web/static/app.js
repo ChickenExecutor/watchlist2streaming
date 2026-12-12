@@ -1471,7 +1471,9 @@ function youtubeAdmin(p) {
   const box = h("div", { class: "section", hidden: true });
   const base = `/profiles/${p.id}/admin/YouTube`;
   const ui = { waitingOpen: false };  // kept open when the box is drawn again
-  const searchFilm = async (film, button) => {
+  const searchFilm = async (film, button, s) => {
+    // past the daily budget an admin may go on, into what's left of YouTube's own quota
+    if (!s.searches_left && !confirm(t("yt_beyond_confirm", { budget: s.budget, left: s.extra_left }))) return;
     button.disabled = true;
     button.textContent = "…";
     try {
@@ -1504,6 +1506,9 @@ function youtubeAdmin(p) {
         ? t("yt_status", { films: s.films, sources: s.sources.length, date: formatDate(s.scanned) })
         : t("yt_not_scanned")),
       h("p", { class: "note" }, t("yt_searches", { left: s.searches_left, budget: s.budget, searched: s.searched })),
+      s.quota_exhausted ? h("p", { class: "note" }, "⛔ " + t("yt_quota_exhausted"))
+        : s.extra_searches ? h("p", { class: "note" }, t("yt_extra_status", { count: s.extra_searches, left: s.extra_left }))
+          : "",
       h("p", { class: "note" }, s.searching ? t("yt_searching")
         : s.last_search ? t("yt_last_search", { date: formatDate(s.last_search.at), searched: s.last_search.searched,
           found: s.last_search.found, waiting: s.last_search.waiting })
@@ -1568,8 +1573,8 @@ function waitingList(s, searchFilm, ui) {
       days: 1 + Math.max(0, Math.ceil((waiting.length - s.searches_left) / s.budget)) })),
     h("ol", {}, shown.map((f) => {
       const button = h("button", {
-        class: "inline-btn", disabled: !s.searches_left || s.searching,
-        onclick: () => searchFilm(f, button),
+        class: "inline-btn", disabled: s.quota_exhausted || s.searching,
+        onclick: () => searchFilm(f, button, s),
       }, t("yt_search_film"));
       return h("li", { class: "yt-waiting" },
         h("span", {}, f.title + (f.year ? ` (${f.year})` : ""),

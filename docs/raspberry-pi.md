@@ -77,7 +77,9 @@ A video only counts when it is about as long as the film's runtime on TMDB/JustW
 
 Admins see under **Settings → Free films on YouTube → Waiting to be searched** which films the
 search hasn't reached yet because of the daily limit, in the order it will search them.
-**Search now** next to a film searches just that one right away (it uses one of the day's searches).
+**Search now** next to a film searches just that one right away. It uses one of the day's
+searches, and still works once the 90 are used up: it then takes what's left of YouTube's own
+10,000 daily units (about 10 more searches), until YouTube says the quota is used up.
 
 **Search finds can be unofficial (pirated or fake) uploads.** The app marks every YouTube link with
 ⚠️ and says so below the films. Under **Settings → Free films on YouTube** an admin sees what the

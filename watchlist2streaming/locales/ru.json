@@ -268,5 +268,8 @@
 "yt_search_film": "Искать сейчас",
 "yt_film_found": "Найдено на YouTube: {title}",
 "yt_film_not_found": "Нет на YouTube: {title}",
+"yt_beyond_confirm": "Сегодняшние {budget} поисков исчерпаны. Всё равно искать? Будет использован резерв YouTube (сегодня возможно ещё около {left} поисков).",
+"yt_extra_status": "Дополнительные поиски админов сегодня: {count} · возможно ещё около {left}",
+"yt_quota_exhausted": "Квота YouTube на сегодня исчерпана. Поиск продолжится после 9:00 (CET).",
 "date_format": "%d.%m.%Y %H:%M"
 }

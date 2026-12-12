@@ -165,16 +165,21 @@ class JobRunner:
         return candidates, owners
 
     def search_youtube_film(self, key: str) -> bool:
-        """Search one waiting film right away (an admin asked); True if it was found. Raises ValueError."""
+        """Search one waiting film right away (an admin asked); True if it was found. Raises ValueError.
+
+        Also beyond the daily budget: then only YouTube's own quota stops it.
+        """
         youtube = self.youtube
         if youtube is None or not youtube.enabled:
             raise ValueError("YouTube is off.")
-        if youtube.searches_left() <= 0:
-            raise ValueError("No searches left today.")
+        if youtube.quota_exhausted():
+            raise ValueError("YouTube's quota for today is used up.")
         candidates, owners = self._youtube_candidates(only=key)
         if key not in candidates or not youtube.wants_search(key):
             raise ValueError("This film isn't waiting to be searched.")
-        found = youtube.search(candidates.values())
+        found = youtube.search(candidates.values(), beyond_budget=True)
+        if not found and youtube.quota_exhausted():
+            raise ValueError("YouTube's quota for today is used up.")
         if not found and youtube.wants_search(key):  # the search itself failed (see the log)
             raise ValueError("The YouTube search failed, try again later.")
         for profile_id in owners.get(key, ()) if found else ():

@@ -550,7 +550,7 @@ def test_admins_can_search_one_waiting_film_right_away(tmp_path):
     anna = store.create("Anna", "anna-pw")
     anna.save_watchlist(SAMPLE_CSV.read_bytes())
     session = FakeYouTube()
-    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [], session=session, budget=5)
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [], session=session, budget=1)
     jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"),
                      lambda *a, language="en", **k: LanguageBackend(language), refresh_hour=None, youtube=source)
     jobs.run(anna.id)
@@ -558,14 +558,22 @@ def test_admins_can_search_one_waiting_film_right_away(tmp_path):
     assert jobs.search_youtube_film("gone girl|2014") is True
     assert [c[1]["q"] for c in session.calls if c[0] == "search"] == ['"Gone Girl"']  # just that film
     assert jobs.status(anna.id)["state"] == "queued"  # gets the link
-    assert source.searches_left() == 4 and len(jobs.youtube_waiting()) == waiting - 1
+    assert source.searches_left() == 0 and len(jobs.youtube_waiting()) == waiting - 1
+    assert jobs.search_youtube() == 0  # the daily search keeps to the budget
     with pytest.raises(ValueError):
         jobs.search_youtube_film("gone girl|2014")  # not waiting any more
     with pytest.raises(ValueError):
         jobs.search_youtube_film("nothing|2000")
-    assert jobs.search_youtube_film("se7en|1995") is False  # searched, not found
+    assert jobs.search_youtube_film("se7en|1995") is False  # beyond the budget: admins may
     assert not source.wants_search("se7en|1995")
-    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [], session=FakeYouTube(status=500))
-    jobs.youtube = source
-    with pytest.raises(ValueError, match="failed"):
+    assert source.extra_searches() == (1, youtube.QUOTA_SEARCHES - 2)
+    assert source.status()["extra_searches"] == 1
+
+    # until YouTube says the quota is used up (maybe the key is used elsewhere too)
+    source.session = FakeYouTube(status=403)
+    with pytest.raises(ValueError, match="quota"):
+        jobs.search_youtube_film("black swan|2010")
+    assert source.wants_search("black swan|2010") and source.quota_exhausted()
+    assert source.extra_searches() == (1, 0) and source.searches_left() == 0
+    with pytest.raises(ValueError, match="quota"):
         jobs.search_youtube_film("black swan|2010")

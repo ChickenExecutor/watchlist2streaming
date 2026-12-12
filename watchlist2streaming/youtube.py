@@ -47,6 +47,7 @@ MIN_MINUTES = 45
 SCAN_EVERY = timedelta(days=7)
 MAX_VIDEOS_PER_CHANNEL = 20000
 SEARCH_BUDGET = 90  # searches a day
+QUOTA_SEARCHES = 100  # what YouTube's 10,000 daily units allow at most (100 each), minus the scan
 NOT_FOUND_AGAIN = timedelta(days=21)
 CHANNELS_FILE = Path(__file__).with_name("youtube_channels.json")
 
@@ -529,15 +530,37 @@ class YouTubeSource:
     def searches_left(self) -> int:
         with self._lock:
             quota = self._state.get("quota") or {}
-            used = quota.get("used", 0) if quota.get("day") == quota_day(self.clock()) else 0
-            return max(0, self.budget - used)
+            if quota.get("day") != quota_day(self.clock()):
+                return self.budget
+            return 0 if quota.get("exhausted") else max(0, self.budget - quota.get("used", 0))
+
+    def _used_today(self) -> dict:
+        quota = self._state.get("quota") or {}
+        return quota if quota.get("day") == quota_day(self.clock()) else {}
+
+    def quota_exhausted(self) -> bool:
+        """YouTube itself said no more today (the key's real quota, maybe also used elsewhere)."""
+        with self._lock:
+            return bool(self._used_today().get("exhausted"))
+
+    def extra_searches(self) -> tuple[int, int]:
+        """Searches beyond the daily budget today (admins), and about how many more YouTube allows."""
+        with self._lock:
+            quota = self._used_today()
+            used = quota.get("used", 0)
+            left = 0 if quota.get("exhausted") else max(0, QUOTA_SEARCHES - max(used, self.budget))
+            return max(0, used - self.budget), left
 
     def _count_search(self, used_up: bool = False) -> None:
         day = quota_day(self.clock())
         quota = self._state.get("quota") or {}
         if quota.get("day") != day:
             quota = {"day": day, "used": 0}
-        quota["used"] = self.budget if used_up else quota["used"] + 1
+        if used_up:  # YouTube said so: nothing more today, also not beyond the budget
+            quota["used"] = max(quota["used"], self.budget)
+            quota["exhausted"] = True
+        else:
+            quota["used"] += 1
         self._state["quota"] = quota
 
     def wants_search(self, key: str) -> bool:
@@ -555,11 +578,12 @@ class YouTubeSource:
         """When the film was last searched for (and not found), or None if never."""
         return (self._state.get("films", {}).get(key) or {}).get("checked")
 
-    def search(self, candidates: Iterable[tuple]) -> list[str]:
+    def search(self, candidates: Iterable[tuple], *, beyond_budget: bool = False) -> list[str]:
         """Search films (key, name, year, titles[, runtime]) not yet found; returns the keys found.
 
         Never-searched films first, then the ones searched longest ago; stops when
-        today's searches are used up.
+        today's searches are used up. ``beyond_budget`` (an admin asked for these films):
+        only YouTube's own quota stops it.
         """
         if not self.enabled:
             return []
@@ -574,7 +598,7 @@ class YouTubeSource:
             key, name, year, titles = candidate[:4]
             runtime = candidate[4] if len(candidate) > 4 else None
             titles = unique_titles(titles)[:3]
-            if not titles or self.searches_left() <= 0:
+            if not titles or (self.quota_exhausted() if beyond_budget else self.searches_left() <= 0):
                 break
             try:
                 results = search(self.api_key, titles, country=self.country, session=session)
@@ -595,6 +619,8 @@ class YouTubeSource:
                     found.append(key)
                 films[key] = record
                 self._save_state(changed=record["video"] is not None)
+        if beyond_budget:  # one film for an admin: the daily search's summary stays
+            return found
         with self._lock:
             self._state["last_search"] = {
                 "at": self.clock().isoformat(timespec="seconds"),
@@ -687,6 +713,9 @@ class YouTubeSource:
                     for s in self.sources
                 ],
                 "searches_left": self.searches_left(),
+                "extra_searches": self.extra_searches()[0],
+                "extra_left": self.extra_searches()[1],
+                "quota_exhausted": self.quota_exhausted(),
                 "budget": self.budget,
                 "searched": len(films),
                 "last_search": self._state.get("last_search"),

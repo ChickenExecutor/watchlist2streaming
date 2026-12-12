@@ -268,5 +268,8 @@
 "yt_search_film": "Rechercher",
 "yt_film_found": "Trouvé sur YouTube : {title}",
 "yt_film_not_found": "Pas sur YouTube : {title}",
+"yt_beyond_confirm": "Les {budget} recherches du jour sont épuisées. Rechercher quand même ? Cela utilise la réserve de YouTube (encore environ {left} recherches possibles aujourd'hui).",
+"yt_extra_status": "Recherches supplémentaires par les admins aujourd'hui : {count} · encore environ {left} possibles",
+"yt_quota_exhausted": "Le quota YouTube du jour est épuisé. La recherche reprend après 9 h 00 (CET).",
 "date_format": "%d/%m/%Y %H:%M"
 }

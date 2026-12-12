@@ -268,5 +268,8 @@
 "yt_search_film": "Nu zoeken",
 "yt_film_found": "Gevonden op YouTube: {title}",
 "yt_film_not_found": "Niet op YouTube: {title}",
+"yt_beyond_confirm": "De {budget} zoekopdrachten van vandaag zijn op. Toch zoeken? Dit gebruikt de reserve van YouTube (vandaag nog ongeveer {left} zoekopdrachten mogelijk).",
+"yt_extra_status": "Extra zoekopdrachten door admins vandaag: {count} · nog ongeveer {left} mogelijk",
+"yt_quota_exhausted": "Het YouTube-quotum voor vandaag is op. Het zoeken gaat na 9:00 uur (CET) verder.",
 "date_format": "%d-%m-%Y %H:%M"
 }
