@@ -61,7 +61,7 @@ def tmdb_handler(method, url, kwargs):
         lang = kwargs["params"]["language"]
         title = "Das Schweigen der Lämmer" if lang == "de-DE" else "The Silence of the Lambs"
         return FakeResponse(
-            {"id": 274, "title": title, "poster_path": f"/{lang}.jpg", "watch/providers": TMDB_PROVIDERS}
+            {"id": 274, "title": title, "poster_path": f"/{lang}.jpg", "runtime": 118, "watch/providers": TMDB_PROVIDERS}
         )
     return FakeResponse({}, 404)
 
@@ -71,6 +71,7 @@ def test_tmdb_lookup_returns_german_offers():
     result = TMDBBackend("abc123", session=session).lookup("The Silence of the Lambs", 1991)
 
     assert result.found and result.title == "The Silence of the Lambs"
+    assert result.runtime == 118
     assert result.poster == "https://image.tmdb.org/t/p/w342/en-US.jpg"
     assert [(o.provider, o.type) for o in result.offers] == [
         ("Netflix", "flatrate"),
@@ -125,6 +126,7 @@ JW_RESPONSE = {
                         "content": {
                             "title": "Heat",
                             "originalReleaseYear": 1995,
+                            "runtime": 170,
                             "fullPath": "/de/film/heat",
                             "posterUrl": "/poster/123/s332/heat.jpg",
                         },
@@ -215,6 +217,7 @@ def test_justwatch_title_only_lookup():
     session = FakeSession(lambda m, u, k: FakeResponse(answers[k["json"]["operationName"]]))
     backend = JustWatchBackend(language="fr", session=session)
     assert backend.lookup("Heat", 1995).ref == "tm1"
+    assert backend.lookup("Heat", 1995).runtime == 170
     assert backend.localize("tm1") == {"title": "Heat (fr)", "poster": "https://images.justwatch.com/poster/9/s332/heat.jpg"}
     sent = session.calls[-1][2]["json"]
     assert "offers" not in sent["query"] and sent["variables"] == {"id": "tm1", "country": "DE", "language": "fr"}

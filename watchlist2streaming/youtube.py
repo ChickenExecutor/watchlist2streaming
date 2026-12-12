@@ -17,7 +17,8 @@ API (needs ``YOUTUBE_API_KEY``):
 Only public videos of at least 45 minutes that play in the country count. A film
 matches when a video title starts with the film's title (original, translated, or
 in the country's language) followed by a separator such as "(", "|" or " - ", and
-any year in the video title fits the film's year. Matches are added as a
+any year in the video title fits the film's year, and the video is about as long as
+the film (its runtime on TMDB/JustWatch, ±10 minutes or ±12 %). Matches are added as a
 free-with-ads offer from "YouTube".
 """
 
@@ -297,6 +298,17 @@ def quota_day(now: datetime | None = None) -> str:
 
 
 # ---------------------------------------------------------------- matching
+RUNTIME_SLACK_MINUTES = 10  # credits cut, PAL speed-up (4 %), an intro ...
+RUNTIME_SLACK_SHARE = 0.12
+
+
+def runtime_fits(minutes: float | None, runtime: int | None) -> bool:
+    """Is a video about as long as the film (its runtime on TMDB/JustWatch)? Unknown: yes."""
+    if not minutes or not runtime:
+        return True
+    return abs(minutes - runtime) <= max(RUNTIME_SLACK_MINUTES, runtime * RUNTIME_SLACK_SHARE)
+
+
 class Matcher:
     def __init__(self, videos: Iterable[dict]) -> None:
         self._by_head: dict[str, list[dict]] = {}
@@ -309,7 +321,10 @@ class Matcher:
             for head in title_heads(title):
                 self._by_head.setdefault(head, []).append({**video, "years": years, "_norm": normalized})
 
-    def find(self, titles: Iterable[str | None], year: int | None, hidden: set[str] = frozenset()) -> dict | None:
+    def find(
+        self, titles: Iterable[str | None], year: int | None, hidden: set[str] = frozenset(),
+        runtime: int | None = None,
+    ) -> dict | None:
         for title in titles:
             key = normalize(title or "")
             if len(key) < 2:
@@ -322,6 +337,8 @@ class Matcher:
                     continue  # another film with the same title
                 if about_the_film(video["_norm"][len(key):]):
                     continue  # a review, trailer, reaction, ...
+                if not runtime_fits(video.get("minutes"), runtime):
+                    continue  # a cut version, a loop, another film ...
                 return {k: v for k, v in video.items() if k != "_norm"}
         return None
 
@@ -534,8 +551,8 @@ class YouTubeSource:
         except (KeyError, TypeError, ValueError):
             return True
 
-    def search(self, candidates: Iterable[tuple[str, str, int | None, list]]) -> list[str]:
-        """Search films (key, name, year, titles) not yet found; returns the keys found.
+    def search(self, candidates: Iterable[tuple]) -> list[str]:
+        """Search films (key, name, year, titles[, runtime]) not yet found; returns the keys found.
 
         Never-searched films first, then the ones searched longest ago; stops when
         today's searches are used up.
@@ -549,7 +566,9 @@ class YouTubeSource:
         found = []
         searched = 0
         session = self.session or requests.Session()
-        for key, name, year, titles in todo:
+        for candidate in todo:
+            key, name, year, titles = candidate[:4]
+            runtime = candidate[4] if len(candidate) > 4 else None
             titles = unique_titles(titles)[:3]
             if not titles or self.searches_left() <= 0:
                 break
@@ -563,7 +582,7 @@ class YouTubeSource:
                 log.warning("YouTube search stopped: %s", exc)
                 break
             searched += 1
-            video = Matcher(results).find(titles, year)
+            video = Matcher(results).find(titles, year, runtime=runtime)
             with self._lock:
                 self._count_search()
                 record = {"checked": self.clock().isoformat(timespec="seconds"), "video": None}
@@ -708,8 +727,10 @@ class YouTubeSource:
             if availability is None:
                 continue
             titles = [entry.name, availability.title, extra_titles.get(entry.key)]
-            video = matcher.find(titles, entry.year or availability.year, hidden | blocked)
-            if video is None and entry.key in searched and searched[entry.key].get("channel_id") not in blocked:
+            runtime = availability.runtime
+            video = matcher.find(titles, entry.year or availability.year, hidden | blocked, runtime)
+            if (video is None and entry.key in searched and searched[entry.key].get("channel_id") not in blocked
+                    and runtime_fits(searched[entry.key].get("minutes"), runtime)):
                 video = searched[entry.key]
             if video is None:
                 continue

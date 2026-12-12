@@ -503,3 +503,35 @@ def test_admins_see_search_finds_and_block_channels(tmp_path):
         assert source.apply([entry("Heat", 1995)], heat)["heat|1995"].offers[0].url.endswith("v=v1")
     finally:
         server.shutdown()
+
+
+def test_videos_must_be_about_as_long_as_the_film(tmp_path):
+    assert youtube.runtime_fits(170, 170) and youtube.runtime_fits(160, 170)  # PAL speed-up, credits cut
+    assert youtube.runtime_fits(150, 170) and not youtube.runtime_fits(145, 170)  # 12 % of 170: 20.4
+    assert youtube.runtime_fits(100, 90) and not youtube.runtime_fits(101, 89)  # at least 10 minutes
+    assert not youtube.runtime_fits(60, 120) and not youtube.runtime_fits(240, 120)  # half a film, a loop
+    assert youtube.runtime_fits(60, None) and youtube.runtime_fits(None, 120)  # unknown: no check
+    path = tmp_path / "youtube.json"
+    path.write_text(json.dumps({"scanned": datetime.now().isoformat(), "channels": ["netzkino"], "videos": [
+        {"id": "short", "title": "Heat | Ganzer Film", "channel": "Netzkino", "channel_id": NETZKINO, "minutes": 95},
+        {"id": "full", "title": "Heat (1995) ganzer Film", "channel": "Netzkino", "channel_id": NETZKINO, "minutes": 165},
+    ]}), encoding="utf-8")
+    source = youtube.YouTubeSource(path, "yt-key", [{"handle": "netzkino"}])
+    heat = {"heat|1995": Availability(found=True, title="Heat", year=1995, runtime=170)}
+    assert source.apply([entry("Heat", 1995)], heat)["heat|1995"].offers[0].url.endswith("v=full")
+    heat = {"heat|1995": Availability(found=True, title="Heat", year=1995, runtime=95)}
+    assert source.apply([entry("Heat", 1995)], heat)["heat|1995"].offers[0].url.endswith("v=short")
+    heat = {"heat|1995": Availability(found=True, title="Heat", year=1995, runtime=120)}
+    assert source.apply([entry("Heat", 1995)], heat)["heat|1995"].offers == []
+
+    # the search takes the runtime too: Perfect World (s1) runs 138 minutes
+    session = FakeYouTube()
+    source = youtube.YouTubeSource(tmp_path / "s" / "youtube.json", "yt-key", [], session=session)
+    assert source.search([("a perfect world|1993", "A Perfect World", 1993, ["Perfect World"], 90)]) == []
+    films = {"a perfect world|1993": Availability(found=True, title="A Perfect World", year=1993, runtime=138)}
+    source = youtube.YouTubeSource(tmp_path / "t" / "youtube.json", "yt-key", [], session=session)
+    assert source.search([("a perfect world|1993", "A Perfect World", 1993, ["Perfect World"], 138)]) == [
+        "a perfect world|1993"]
+    assert source.apply([entry("A Perfect World", 1993)], films)["a perfect world|1993"].offers
+    films["a perfect world|1993"].runtime = 90  # a find stored before the check: shown only if it fits
+    assert source.apply([entry("A Perfect World", 1993)], films)["a perfect world|1993"].offers == []

@@ -47,6 +47,7 @@ query GetSearchTitles(
         content(country: $country, language: $language) {
           title
           originalReleaseYear
+          runtime
           fullPath
           posterUrl(profile: S332, format: JPG)
         }
@@ -181,6 +182,7 @@ class JustWatchBackend:
             link=f"{SITE}{full_path}" if full_path else None,
             offers=dedupe_offers(offers),
             ref=node.get("id"),
+            runtime=content.get("runtime") or None,
         )
 
     def localize(self, ref: str) -> dict:

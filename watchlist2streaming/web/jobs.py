@@ -156,7 +156,7 @@ class JobRunner:
                 titles = [entry.name, stored[entry.key].get("title"), german.get(entry.key)]
                 if entry.key in candidates:
                     titles = candidates[entry.key][3] + titles
-                candidates[entry.key] = (entry.key, entry.name, entry.year, titles)
+                candidates[entry.key] = (entry.key, entry.name, entry.year, titles, stored[entry.key].get("runtime"))
         waiting = sum(1 for key in candidates if youtube.wants_search(key))
         if not waiting:
             return 0

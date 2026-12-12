@@ -62,6 +62,7 @@ class Availability:
     offers: list[Offer] = field(default_factory=list)
     error: str | None = None
     ref: str | None = None  # the data source's own id for the film, to fetch other languages
+    runtime: int | None = None  # minutes, if the data source knows
 
     def to_dict(self) -> dict:
         return asdict(self)

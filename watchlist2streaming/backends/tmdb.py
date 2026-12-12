@@ -112,6 +112,7 @@ class TMDBBackend:
             link=region.get("link") or f"https://www.themoviedb.org/movie/{movie['id']}",
             offers=dedupe_offers(offers),
             ref=str(movie["id"]),
+            runtime=details.get("runtime") or None,
         )
 
     def localize(self, ref: str) -> dict:
