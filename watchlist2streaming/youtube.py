@@ -1,15 +1,16 @@
 """Full films that official channels put on YouTube for free.
 
 Some rights holders publish whole films on their own YouTube channels (in
-Germany e.g. Netzkino). Once a week the uploads of the channels in
+Germany e.g. Netzkino), and YouTube itself shows films for free with ads, collected
+in playlists. Once a week the channels' uploads and the playlists in
 ``youtube_channels.json`` (or ``W2S_YOUTUBE_CHANNELS``) are read with the
 YouTube Data API (needs ``YOUTUBE_API_KEY``) into ``youtube.json``: only public
 videos of at least 45 minutes that are not blocked in the country.
 
 A film counts as on YouTube when a video title starts with the film's title
-(original or translated) followed by a separator such as "(", "|" or " - ",
-and any year in the video title fits the film's year. Matches are added as a
-free-with-ads offer from "YouTube".
+(original, translated, or in the country's language) followed by a separator
+such as "(", "|" or " - ", and any year in the video title fits the film's year.
+Matches are added as a free-with-ads offer from "YouTube".
 """
 
 from __future__ import annotations
@@ -55,9 +56,34 @@ def default_channels() -> list[dict]:
         return []
 
 
+_PLAYLIST_RE = re.compile(r"^(?:PL|UU|OL|FL|LL|RD)[A-Za-z0-9_-]{10,}$")
+_LIST_PARAM_RE = re.compile(r"[?&]list=([A-Za-z0-9_-]+)")
+_HANDLE_URL_RE = re.compile(r"youtube\.com/@([A-Za-z0-9._-]+)")
+
+
+def parse_source(text: str) -> dict | None:
+    """A channel handle, a playlist id, or a YouTube link to either -> source entry."""
+    text = text.strip()
+    if not text:
+        return None
+    m = _LIST_PARAM_RE.search(text)
+    if m:
+        return {"playlist": m.group(1)}
+    m = _HANDLE_URL_RE.search(text)
+    if m:
+        return {"handle": m.group(1)}
+    if _PLAYLIST_RE.match(text):
+        return {"playlist": text}
+    return {"handle": text.lstrip("@")}
+
+
 def channels_from_env(value: str) -> list[dict]:
-    """``"netzkino, @other"`` -> channel entries."""
-    return [{"handle": h.strip().lstrip("@"), "name": h.strip().lstrip("@")} for h in value.split(",") if h.strip()]
+    """``"netzkino, @other, PL..."`` -> source entries."""
+    return [s for s in (parse_source(part) for part in value.split(",")) if s]
+
+
+def source_id(source: dict) -> str:
+    return source.get("playlist") or source.get("handle") or ""
 
 
 def normalize(text: str) -> str:
@@ -118,22 +144,34 @@ def scan(
     """Full-length videos of the channels: [{"id", "title", "channel", "minutes"}]."""
     session = session or requests.Session()
     videos: list[dict] = []
-    for channel in channels:
-        handle = str(channel.get("handle", "")).lstrip("@")
-        if not handle:
-            continue
-        found = _get(session, "channels", part="contentDetails,snippet", forHandle="@" + handle, key=api_key)
-        items = found.get("items") or []
-        if not items:
-            log.warning("YouTube channel @%s not found", handle)
-            continue
-        name = channel.get("name") or items[0].get("snippet", {}).get("title") or handle
-        uploads = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    for source in channels:
+        if source.get("playlist"):
+            playlist = source["playlist"]
+            found = _get(session, "playlists", part="snippet", id=playlist, key=api_key)
+            items = found.get("items") or []
+            if not items:
+                log.warning("YouTube playlist %s not found", playlist)
+                continue
+            snippet = items[0].get("snippet") or {}
+            name = source.get("name") or snippet.get("channelTitle") or snippet.get("title") or "YouTube"
+            label = f"playlist {snippet.get('title') or playlist}"
+        else:
+            handle = str(source.get("handle", "")).lstrip("@")
+            if not handle:
+                continue
+            found = _get(session, "channels", part="contentDetails,snippet", forHandle="@" + handle, key=api_key)
+            items = found.get("items") or []
+            if not items:
+                log.warning("YouTube channel @%s not found", handle)
+                continue
+            name = source.get("name") or items[0].get("snippet", {}).get("title") or handle
+            playlist = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+            label = f"@{handle}"
 
         ids: list[str] = []
         token = None
         while len(ids) < MAX_VIDEOS_PER_CHANNEL:
-            params = {"part": "contentDetails", "playlistId": uploads, "maxResults": 50, "key": api_key}
+            params = {"part": "contentDetails", "playlistId": playlist, "maxResults": 50, "key": api_key}
             if token:
                 params["pageToken"] = token
             page = _get(session, "playlistItems", **params)
@@ -141,14 +179,16 @@ def scan(
             token = page.get("nextPageToken")
             if not token:
                 break
+        ids = list(dict.fromkeys(ids))
 
-        kept = 0
+        kept = readable = 0
         for start in range(0, len(ids), 50):
             batch = _get(
                 session, "videos", part="snippet,contentDetails,status", id=",".join(ids[start:start + 50]),
                 maxResults=50, key=api_key,
             )
             for item in batch.get("items") or []:
+                readable += 1
                 minutes = parse_duration((item.get("contentDetails") or {}).get("duration", ""))
                 if minutes < min_minutes or (item.get("status") or {}).get("privacyStatus") != "public":
                     continue
@@ -161,7 +201,8 @@ def scan(
                     "minutes": round(minutes),
                 })
                 kept += 1
-        log.info("YouTube @%s: %d uploads, %d full-length films", handle, len(ids), kept)
+        log.info("YouTube %s: %d videos (%d with details), %d full-length films available here",
+                 label, len(ids), readable, kept)
     return videos
 
 
@@ -201,9 +242,11 @@ class YouTubeSource:
         channels: list[dict] | None = None,
         *,
         country: str = "DE",
+        language: str = "de",
         session: requests.Session | None = None,
     ) -> None:
         self.path = Path(path)
+        self.language = language  # video titles are mostly in the country's language
         self.api_key = api_key
         self.channels = channels if channels is not None else default_channels()
         self.country = country
@@ -230,7 +273,7 @@ class YouTubeSource:
             scanned = datetime.fromisoformat(self._data["scanned"])
         except (KeyError, TypeError, ValueError):
             return True
-        if self._data.get("channels") != [c.get("handle") for c in self.channels]:
+        if self._data.get("channels") != [source_id(c) for c in self.channels]:
             return True  # the channel list changed
         return (now or datetime.now()) - scanned >= SCAN_EVERY
 
@@ -239,7 +282,7 @@ class YouTubeSource:
         videos = scan(self.api_key, self.channels, country=self.country, session=self.session)
         data = {
             "scanned": datetime.now().isoformat(timespec="seconds"),
-            "channels": [c.get("handle") for c in self.channels],
+            "channels": [source_id(c) for c in self.channels],
             "videos": videos,
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -251,8 +294,14 @@ class YouTubeSource:
             self._matcher = Matcher(videos)
         return len(videos)
 
-    def apply(self, entries, results: dict[str, Availability]) -> dict[str, Availability]:
-        """Results with a YouTube offer added to films found on the channels (new objects)."""
+    def apply(
+        self, entries, results: dict[str, Availability], extra_titles: dict[str, str | None] | None = None
+    ) -> dict[str, Availability]:
+        """Results with a YouTube offer added to films found on the channels (new objects).
+
+        ``extra_titles``: more titles per entry key to look for, e.g. in the country's language.
+        """
+        extra_titles = extra_titles or {}
         with self._lock:
             matcher = self._matcher
         out = dict(results)
@@ -260,7 +309,8 @@ class YouTubeSource:
             availability = results.get(entry.key)
             if availability is None:
                 continue
-            video = matcher.find([entry.name, availability.title], entry.year or availability.year)
+            titles = [entry.name, availability.title, extra_titles.get(entry.key)]
+            video = matcher.find(titles, entry.year or availability.year)
             if video is None:
                 continue
             offers = [o for o in availability.offers if not (o.provider == PROVIDER and o.type == OFFER_TYPE)]

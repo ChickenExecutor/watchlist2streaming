@@ -34,6 +34,7 @@ class FakeYouTube:
         "v5": ("Die fabelhafte Welt der Amélie - Ganzer Film", "PT2H2M", {}, "public"),
         "v6": ("Psycho (1998) – Remake", "PT1H45M", {}, "public"),
         "v7": ("Drive", "PT1H40M", {}, "private"),
+        "v8": ("Der Butler", "PT2H12M", {"allowed": ["DE", "AT", "CH"]}, "public"),
     }
 
     def __init__(self, status=200):
@@ -53,9 +54,15 @@ class FakeYouTube:
                 "snippet": {"title": "Netzkino"},
                 "contentDetails": {"relatedPlaylists": {"uploads": "UUnetzkino"}},
             }]})
+        if endpoint == "playlists":
+            if params["id"] != "PLfree":
+                return FakeResponse({"items": []})
+            return FakeResponse({"items": [{"snippet": {"title": "Kostenlose Filme", "channelTitle": "YouTube Filme"}}]})
+        if endpoint == "playlistItems" and params["playlistId"] == "PLfree":
+            return FakeResponse({"items": [{"contentDetails": {"videoId": v}} for v in ("v8", "v1")]})
         if endpoint == "playlistItems":
             assert params["playlistId"] == "UUnetzkino"
-            ids = list(self.VIDEOS)
+            ids = [v for v in self.VIDEOS if v != "v8"]  # v8 is only in the playlist
             page, nxt = (ids[:4], "p2") if "pageToken" not in params else (ids[4:], None)
             data = {"items": [{"contentDetails": {"videoId": v}} for v in page]}
             if nxt:
@@ -109,6 +116,25 @@ def test_scan_keeps_full_films_that_play_in_germany():
     assert [c[0] for c in session.calls] == ["channels", "playlistItems", "playlistItems", "videos", "channels"]
 
 
+def test_sources_from_links_handles_and_playlists():
+    assert youtube.parse_source("netzkino") == {"handle": "netzkino"}
+    assert youtube.parse_source("@netzkino") == {"handle": "netzkino"}
+    assert youtube.parse_source("https://www.youtube.com/@netzkino/videos") == {"handle": "netzkino"}
+    link = "https://www.youtube.com/watch?v=Nq9xzenEtzY&list=PLwmzCUfjU8CYALIACpzxlo2kgX6n-Z12U&index=21"
+    assert youtube.parse_source(link) == {"playlist": "PLwmzCUfjU8CYALIACpzxlo2kgX6n-Z12U"}
+    assert youtube.parse_source("PLwmzCUfjU8CYALIACpzxlo2kgX6n-Z12U") == {"playlist": "PLwmzCUfjU8CYALIACpzxlo2kgX6n-Z12U"}
+    assert youtube.channels_from_env(" netzkino, ," + link) == [
+        {"handle": "netzkino"}, {"playlist": "PLwmzCUfjU8CYALIACpzxlo2kgX6n-Z12U"}]
+    assert any(c.get("playlist") for c in youtube.default_channels())
+
+
+def test_scan_reads_playlists():
+    session = FakeYouTube()
+    videos = youtube.scan("yt-key", [{"playlist": "PLfree"}, {"playlist": "PLgone"}], session=session)
+    assert [(v["id"], v["channel"]) for v in videos] == [("v8", "YouTube Filme"), ("v1", "YouTube Filme")]
+    assert [c[0] for c in session.calls] == ["playlists", "playlistItems", "videos", "playlists"]
+
+
 def test_scan_errors_are_explained():
     with pytest.raises(youtube.YouTubeError, match="quota"):
         youtube.scan("yt-key", [{"handle": "netzkino"}], session=FakeYouTube(status=403))
@@ -155,6 +181,46 @@ class PlainBackend:
 
     def lookup(self, title, year):
         return Availability(found=True, title=title, year=year, offers=[])
+
+
+class LanguageBackend(PlainBackend):
+    """German titles in German; looked-up films can be localized."""
+
+    GERMAN = {"Se7en": "Sieben"}
+
+    def lookup(self, title, year):
+        local = self.GERMAN.get(title, title) if self.language == "de" else title
+        return Availability(found=True, title=local, year=year, offers=[], ref=title)
+
+    def localize(self, ref):
+        return {"title": self.GERMAN.get(ref, ref) if self.language == "de" else ref}
+
+
+@pytest.mark.parametrize("language", ["en", "de"])
+def test_youtube_matches_german_titles_for_any_profile_language(tmp_path, language):
+    path = tmp_path / "youtube.json"
+    path.write_text(json.dumps({"scanned": datetime.now().isoformat(), "channels": ["PLfree"], "videos": [
+        {"id": "sieben-id", "title": "Sieben", "channel": "YouTube", "minutes": 127},
+    ]}), encoding="utf-8")
+    store = ProfileStore(tmp_path)
+    profile = store.create("Anna", "anna-pw")
+    profile.save_watchlist(SAMPLE_CSV.read_bytes())
+    settings = profile.settings()
+    settings.language = language
+    profile.save_settings(settings)
+    made = []
+
+    def make(*a, language="en", **k):
+        made.append(language)
+        return LanguageBackend(language)
+
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), make, refresh_hour=None,
+                     youtube=youtube.YouTubeSource(path, "yt-key", [{"playlist": "PLfree"}]))
+    jobs.run(profile.id)
+    films = store.get(profile.id).results()["films"]
+    assert films["se7en|1995"]["offers"][0]["url"].endswith("v=sieben-id")
+    assert films["se7en|1995"]["title"] == ("Sieben" if language == "de" else "Se7en")  # cards keep the profile's language
+    assert made == ([language] if language == "de" else [language, "de"])
 
 
 def test_refresh_adds_youtube_films(tmp_path):

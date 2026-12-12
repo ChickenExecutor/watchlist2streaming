@@ -175,7 +175,7 @@ class JobRunner:
             self.forget(profile_id)
             return
         if self.youtube is not None:
-            results = self.youtube.apply(entries, results)
+            results = self.youtube.apply(entries, results, self._country_titles(used, settings, backend, entries))
         profile.save_results(used, getattr(backend, "language", ""), results)
 
         if self.ratings is not None and wants_ratings(settings):
@@ -196,6 +196,23 @@ class JobRunner:
             finished_at=datetime.now().isoformat(timespec="seconds"),
         )
 
+
+    def _country_titles(self, used: str, settings, backend, entries) -> dict[str, str | None]:
+        """Film titles in the language of YouTube's video titles, when the profile uses another.
+
+        Mostly cached or a title-only lookup (the films were just looked up in the
+        profile's language), see ``lookup_all``.
+        """
+        language = self.youtube.language
+        if (getattr(backend, "language", "") or "")[:2].lower() == language:
+            return {}
+        try:
+            local = self.make_backend(used, tmdb_key=self.tmdb_key, country=self.country, language=language)
+            found = lookup_all(entries, local, self.cache, max_workers=self.max_workers)
+        except Exception as exc:  # YouTube matching then uses the other titles only
+            log.warning("Titles in %s for YouTube not available: %s", language, exc)
+            return {}
+        return {key: a.title for key, a in found.items() if a.found}
 
     def _sync_lists(self, profile: Profile, only: str | None = None) -> None:
         """Read the profile's Letterboxd lists (or just one) from letterboxd.com."""
