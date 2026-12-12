@@ -10,7 +10,7 @@ from pathlib import Path
 @dataclass
 class Settings:
     subscriptions: list[str] = field(default_factory=list)
-    backend: str = "justwatch"
+    backend: str = "tmdb"  # needs a TMDB key; JustWatch works without one
     letterboxd_user: str = ""
     last_sync: str = ""  # ISO timestamp of the last successful Letterboxd sync
     letterboxd_tos_ack: bool = False  # user acknowledged the Terms of Use warning for syncing

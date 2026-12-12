@@ -6,10 +6,10 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
 - **Watchlist sync from letterboxd.com**: enter your username and click *Sync*. The app re-syncs
   by itself when the last sync is older than 12 hours. The CSV upload stays available as a fallback.
 - **Two data sources, switchable in the sidebar**
+  - **TMDB** (default): the official API, needs a free key. Its watch-provider data also comes
+    from JustWatch, but without prices or per-service links.
   - **JustWatch**: no key needed, shows **rent/buy prices** and **direct links** to each service.
     It uses JustWatch's unofficial API, so it can break without notice.
-  - **TMDB**: the official API, needs a free key. Its watch-provider data also comes from JustWatch,
-    but without prices or per-service links.
 - **English or German interface** (sidebar, top). In German, cards show the German film title,
   with the Letterboxd title underneath.
 - **Search** by title or year.
@@ -69,7 +69,7 @@ page by page and saves the result as `data/watchlist.csv`.
 
 Either way the watchlist is stored in `data/watchlist.csv`, and git ignores the `data/` folder.
 
-### TMDB key (only for the TMDB source)
+### TMDB key (for the default TMDB source)
 
 Create a free account and get a key at <https://www.themoviedb.org/settings/api>. Either the
 v3 *API Key* or the v4 *API Read Access Token* works. Provide it in one of three ways:
