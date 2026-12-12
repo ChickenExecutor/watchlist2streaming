@@ -252,5 +252,13 @@
 "yt_blocked_title": "Canais bloqueados",
 "yt_unblock": "Desbloquear",
 "night_opt_youtube": "Filmes grátis no YouTube (podem ser uploads não oficiais)",
+"yt_fake": "Falso",
+"yt_fake_title": "Marcar como falso e bloquear o canal",
+"yt_fake_confirm": "Este vídeo do YouTube é falso ou não é o filme? Será ocultado para todos, assim como os filmes desse canal.",
+"yt_fake_blocked": "Obrigado! {name} está bloqueado para todos.",
+"yt_fake_hidden": "Obrigado! O vídeo está oculto para todos.",
+"yt_hidden_title": "Vídeos marcados como falsos",
+"yt_show_again": "Mostrar novamente",
+"yt_by": "por {name}",
 "date_format": "%d/%m/%Y %H:%M"
 }

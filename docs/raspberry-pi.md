@@ -75,6 +75,9 @@ them with a *YouTube* offer under *Free with ads*:
 **Search finds can be unofficial (pirated or fake) uploads.** The app marks every YouTube link with
 ⚠️ and says so below the films. Under **Settings → Free films on YouTube** an admin sees what the
 search found, by channel, and can block a channel whose videos are fake or not the film.
+Everyone can also press **🚩 Fake** next to a YouTube link: a channel the search found is then
+blocked for all profiles; on a channel read every week (Netzkino, STUDIOCANAL) only that video is
+hidden. Admins see who did it and can unblock the channel or show the video again.
 
 Video titles are compared with the film's German and original title, whatever language a profile
 uses. Matching goes by title and year, so a rare wrong match is possible.

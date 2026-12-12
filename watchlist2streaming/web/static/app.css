@@ -113,6 +113,8 @@ header h1 { font-size: 1.05rem; margin: 0; flex: 1; white-space: nowrap; overflo
 }
 .offer img { width: 22px; height: 22px; border-radius: 6px; flex: none; }
 .offer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yt-offer { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.fake-btn { min-height: 0; height: auto; line-height: 1.2; padding: 5px 10px; font-size: 0.8em; border-radius: 999px; white-space: nowrap; flex: none; }
 .offer.mine { border-color: var(--mine); background: color-mix(in srgb, var(--mine) 15%, transparent); }
 .links { font-size: .78rem; color: var(--muted); margin-top: 4px; }
 .links a { color: var(--muted); }

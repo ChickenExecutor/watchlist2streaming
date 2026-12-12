@@ -309,12 +309,14 @@ class Matcher:
             for head in title_heads(title):
                 self._by_head.setdefault(head, []).append({**video, "years": years, "_norm": normalized})
 
-    def find(self, titles: Iterable[str | None], year: int | None) -> dict | None:
+    def find(self, titles: Iterable[str | None], year: int | None, hidden: set[str] = frozenset()) -> dict | None:
         for title in titles:
             key = normalize(title or "")
             if len(key) < 2:
                 continue
             for video in self._by_head.get(key, []):
+                if video.get("id") in hidden or video.get("channel_id") in hidden:
+                    continue  # marked as fake
                 years = video["years"]
                 if year and years and not any(abs(y - year) <= 1 for y in years):
                     continue  # another film with the same title
@@ -584,7 +586,7 @@ class YouTubeSource:
         return found
 
     # ------------------------------------------------------------- admin choices
-    def block(self, channel_id: str) -> None:
+    def block(self, channel_id: str, by: str = "") -> None:
         """Films from this channel are never shown again (fake or wrong uploads)."""
         with self._lock:
             films = self._section("films", {})
@@ -599,7 +601,35 @@ class YouTubeSource:
                     record["checked"] = now
             blocked = self._section("blocked", [])
             if not any(b["channel_id"] == channel_id for b in blocked):
-                blocked.append({"channel_id": channel_id, "name": name})
+                blocked.append({"channel_id": channel_id, "name": name, **({"by": by} if by else {})})
+            self._save_state(changed=True)
+
+    def report_fake(self, video_id: str, by: str = "") -> dict:
+        """Someone marked a found video as fake.
+
+        A channel the search found gets blocked; on a channel we read every week only that video goes.
+        Returns what happened: {"blocked": channel name} or {"hidden": video title}.
+        """
+        with self._lock:
+            video = next((r["video"] for r in self._state.get("films", {}).values()
+                          if r.get("video") and r["video"].get("id") == video_id), None)
+            if video is None:
+                video = next((v for v in self._data.get("videos") or [] if v.get("id") == video_id), None)
+                if video is None:
+                    raise YouTubeError("Unknown video.")
+                hidden = self._section("hidden", [])
+                if not any(v["id"] == video_id for v in hidden):
+                    hidden.append({"id": video_id, "title": video.get("title", ""), "channel": video.get("channel", ""),
+                                   "by": by})
+                self._save_state(changed=True)
+                return {"hidden": video.get("title", "")}
+            channel_id = video.get("channel_id")
+            self.block(channel_id, by=by)
+            return {"blocked": video.get("channel", "")}
+
+    def unhide(self, video_id: str) -> None:
+        with self._lock:
+            self._state["hidden"] = [v for v in self._section("hidden", []) if v["id"] != video_id]
             self._save_state(changed=True)
 
     def unblock(self, channel_id: str) -> None:
@@ -639,6 +669,7 @@ class YouTubeSource:
                 "last_search": self._state.get("last_search"),
                 "found_channels": self._found_channels(films),
                 "blocked": list(self._state.get("blocked", [])),
+                "hidden": list(self._state.get("hidden", [])),
             }
 
     @staticmethod
@@ -670,13 +701,14 @@ class YouTubeSource:
             matcher = self._matcher
             searched = {k: r["video"] for k, r in self._state.get("films", {}).items() if r.get("video")}
             blocked = self.blocked_ids()
+            hidden = {v["id"] for v in self._state.get("hidden", [])}
         out = dict(results)
         for entry in entries:
             availability = results.get(entry.key)
             if availability is None:
                 continue
             titles = [entry.name, availability.title, extra_titles.get(entry.key)]
-            video = matcher.find(titles, entry.year or availability.year)
+            video = matcher.find(titles, entry.year or availability.year, hidden | blocked)
             if video is None and entry.key in searched and searched[entry.key].get("channel_id") not in blocked:
                 video = searched[entry.key]
             if video is None:

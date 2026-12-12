@@ -535,6 +535,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "GET" and action == "":
             return self._json(app.profile_view(pid))
+        if method == "POST" and action == "/fake":
+            return self._report_fake(profile)
         if method == "POST" and action == "/saved":
             return self._json(app.save_swipe(pid, self._json_body()))
         if method == "POST" and action == "/lists" and sub is None:
@@ -622,9 +624,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(400, "No searches left today.")
             threading.Thread(target=jobs.search_youtube, name="w2s-youtube-search", daemon=True).start()
             return self._json({**youtube.status(), "searching": True})
-        if method != "POST" or action not in ("/block", "/unblock", "/untrust"):
+        if method != "POST" or action not in ("/block", "/unblock", "/untrust", "/unhide"):
             return self._error(404, "Not found")
-        channel_id = str(self._json_body().get("channel_id", ""))[:64]
+        body = self._json_body()
+        channel_id = str(body.get("video_id" if action == "/unhide" else "channel_id", ""))[:64]
         try:
             getattr(youtube, action[1:])(channel_id)
         except YouTubeError as exc:
@@ -636,6 +639,23 @@ class Handler(BaseHTTPRequestHandler):
                 jobs.enqueue(profile.id)  # cached lookups: quick
         log.info("YouTube channel %s: %s", channel_id, action[1:])
         return self._json(youtube.status())
+
+    def _report_fake(self, profile) -> None:
+        """Anyone can mark a YouTube film as fake: its uploader is blocked (admins can undo that)."""
+        jobs = self.app.jobs
+        if jobs.youtube is None:
+            return self._error(400, "YouTube is off.")
+        video_id = str(self._json_body().get("video_id", ""))
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,20}", video_id):
+            return self._error(400, "Unknown video.")
+        try:
+            done = jobs.youtube.report_fake(video_id, by=profile.name)
+        except YouTubeError as exc:
+            return self._error(400, str(exc))
+        log.info("YouTube video %s marked as fake by %s: %s", video_id, profile.id, done)
+        for other in self.app.store.all():
+            jobs.enqueue(other.id)  # cached lookups: quick
+        return self._json({**done, "status": jobs.status(profile.id)})
 
     def _night(self, method: str, pid: str, code: str | None, action: str) -> None:
         nights = self.app.nights

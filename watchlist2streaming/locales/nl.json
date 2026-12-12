@@ -252,5 +252,13 @@
 "yt_blocked_title": "Geblokkeerde kanalen",
 "yt_unblock": "Deblokkeren",
 "night_opt_youtube": "Gratis films op YouTube (kunnen onofficiële uploads zijn)",
+"yt_fake": "Nep",
+"yt_fake_title": "Als nep markeren en uploader blokkeren",
+"yt_fake_confirm": "Is deze YouTube-video nep of niet de film? Hij wordt voor iedereen verborgen, net als de films van de uploader.",
+"yt_fake_blocked": "Bedankt! {name} is voor iedereen geblokkeerd.",
+"yt_fake_hidden": "Bedankt! De video is voor iedereen verborgen.",
+"yt_hidden_title": "Als nep gemarkeerde video's",
+"yt_show_again": "Weer tonen",
+"yt_by": "door {name}",
 "date_format": "%d-%m-%Y %H:%M"
 }

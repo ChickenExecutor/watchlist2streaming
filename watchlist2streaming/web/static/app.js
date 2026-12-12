@@ -751,9 +751,36 @@ function offerChip(offer, mine) {
     (offer.quality ? ` (${offer.quality})` : "") + (youtube ? "\n" + t("yt_disclaimer") : "");
   const children = [offer.logo ? h("img", { src: offer.logo, alt: "", loading: "lazy" }) : null, h("span", {}, label)];
   const cls = "offer" + (mine ? " mine" : "");
-  return offer.url && safeUrl(offer.url)
+  const chip = offer.url && safeUrl(offer.url)
     ? h("a", { class: cls, href: offer.url, target: "_blank", rel: "noopener noreferrer", title: tooltip }, children)
     : h("span", { class: cls, title: tooltip }, children);
+  const videoId = youtube && state.profile ? youtubeVideoId(offer.url) : null;
+  if (!videoId) return chip;
+  const box = h("span", { class: "yt-offer" }, chip, h("button", {
+    class: "fake-btn", title: t("yt_fake_title"),
+    onclick: async (event) => {
+      event.preventDefault();
+      event.stopPropagation();  // e.g. a swipe card underneath
+      if (!confirm(t("yt_fake_confirm"))) return;
+      try {
+        const done = await api("POST", `/profiles/${state.profile.id}/fake`, { video_id: videoId });
+        box.remove();
+        toast(done.blocked !== undefined ? t("yt_fake_blocked", { name: done.blocked }) : t("yt_fake_hidden"));
+        if (done.status) watchStatus(done.status);  // the films come back without it
+      } catch (e) {
+        toast(e.message);
+      }
+    },
+  }, "🚩 " + t("yt_fake")));
+  return box;
+}
+
+function youtubeVideoId(url) {
+  try {
+    return new URL(url).searchParams.get("v");
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ swipe */
@@ -1443,9 +1470,9 @@ function adminSection(p) {
 function youtubeAdmin(p) {
   const box = h("div", { class: "section", hidden: true });
   const base = `/profiles/${p.id}/admin/YouTube`;
-  const run = async (action, channelId, done) => {
+  const run = async (action, channelId, done, videoId) => {
     try {
-      draw(await api("POST", base + action, { channel_id: channelId }));
+      draw(await api("POST", base + action, videoId ? { video_id: videoId } : { channel_id: channelId }));
       if (done) toast(done);
       // the films are updated in the background: show them when that's done
       watchStatus(await api("GET", `/profiles/${p.id}/status`));
@@ -1501,8 +1528,13 @@ function youtubeAdmin(p) {
         : h("p", { class: "note" }, t("yt_nothing_found")),
       s.blocked.length ? h("label", { class: "title" }, t("yt_blocked_title")) : "",
       h("div", {}, s.blocked.map((x) => h("div", { class: "list-row" },
-        h("span", {}, x.name),
-        h("button", { class: "inline-btn", onclick: () => run("/unblock", x.channel_id) }, t("yt_unblock"))))));
+        h("span", {}, x.name + (x.by ? " · " + t("yt_by", { name: x.by }) : "")),
+        h("button", { class: "inline-btn", onclick: () => run("/unblock", x.channel_id) }, t("yt_unblock"))))),
+      (s.hidden || []).length ? h("label", { class: "title" }, t("yt_hidden_title")) : "",
+      h("div", {}, (s.hidden || []).map((x) => h("div", { class: "list-row" },
+        h("a", { href: "https://www.youtube.com/watch?v=" + encodeURIComponent(x.id), target: "_blank",
+          rel: "noopener noreferrer" }, `${x.title || x.id} (${x.channel})` + (x.by ? " · " + t("yt_by", { name: x.by }) : "")),
+        h("button", { class: "inline-btn", onclick: () => run("/unhide", null, null, x.id) }, t("yt_show_again"))))));
   };
   api("GET", base).then(draw).catch(() => {});
   return box;

@@ -485,5 +485,21 @@ def test_admins_see_search_finds_and_block_channels(tmp_path):
         assert anna.post(a_url + "/unblock", json={"channel_id": STUDIOCANAL}).json()["blocked"] == []
         assert anna.post(a_url + "/trust", json={"channel_id": STUDIOCANAL}).status_code == 404
         assert anna.post(a_url + "/search", json={}).json()["searching"]
+
+        # anyone can mark a film as fake: a found uploader is blocked, a weekly channel loses that video only
+        fake = base + "/api/profiles/ben/fake"
+        assert ben.post(fake, json={"video_id": "../x"}).status_code == 400
+        assert ben.post(fake, json={"video_id": "nothere"}).status_code == 400
+        assert source.search([("gone girl|2014", "Gone Girl", 2014, ["Gone Girl"])]) == ["gone girl|2014"]
+        done = ben.post(fake, json={"video_id": "s2"}).json()
+        assert done["blocked"] == "Filme ganz umsonst" and done["status"]["state"] == "queued"
+        assert source.status()["blocked"] == [{"channel_id": PIRATE, "name": "Filme ganz umsonst", "by": "Ben"}]
+        assert ben.post(fake, json={"video_id": "v1"}).json() == {
+            "hidden": "Heat (Action Thriller mit Al Pacino, ganzer Film auf Deutsch)", "status": done["status"]}
+        assert [v["id"] for v in anna.get(a_url).json()["hidden"]] == ["v1"]
+        heat = {"heat|1995": Availability(found=True, title="Heat", year=1995)}
+        assert source.apply([entry("Heat", 1995)], heat)["heat|1995"].offers == []
+        assert anna.post(a_url + "/unhide", json={"video_id": "v1"}).json()["hidden"] == []
+        assert source.apply([entry("Heat", 1995)], heat)["heat|1995"].offers[0].url.endswith("v=v1")
     finally:
         server.shutdown()
