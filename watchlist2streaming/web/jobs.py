@@ -56,6 +56,7 @@ class JobRunner:
         self._lock = threading.Lock()
         self._last_nightly: str | None = None
         self._again: dict[str, tuple[bool, bool]] = {}  # asked for while running: run once more
+        self._youtube_version = 0  # the YouTube finds the profiles were last refreshed for
 
     # ------------------------------------------------------------- status
     def status(self, profile_id: str) -> dict:
@@ -96,6 +97,7 @@ class JobRunner:
         time.sleep(30)  # let the refreshes after the start begin first
         while True:
             try:
+                self.refresh_if_youtube_changed()
                 if self.youtube.due():
                     self.scan_youtube()
                 if self.idle() and self.youtube.searches_left() > 0:
@@ -103,6 +105,16 @@ class JobRunner:
             except Exception:  # keep the loop alive
                 log.exception("YouTube update failed")
             time.sleep(60)
+
+    def refresh_if_youtube_changed(self) -> bool:
+        """Refresh every profile when the films found on YouTube changed (also once after a start)."""
+        youtube = self.youtube
+        if youtube is None or youtube.version == self._youtube_version:
+            return False
+        self._youtube_version = youtube.version
+        for profile in self.store.all():
+            self.enqueue(profile.id)  # cached lookups: quick
+        return True
 
     def idle(self) -> bool:
         with self._lock:

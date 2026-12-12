@@ -365,6 +365,8 @@ class YouTubeSource:
         self._lock = threading.RLock()
         self._data = self._read(self.path)
         self._state = self._read(self.state_path)
+        # goes up whenever the films found change: profiles then need the new links
+        self.version = 1
         self._forget_store_channel()
         self._matcher = Matcher(self._data.get("videos") or [])
 
@@ -400,7 +402,7 @@ class YouTubeSource:
                 record["video"] = None
                 changed = True
         if changed:
-            self._save_state()
+            self._save_state(changed=True)
 
     # ------------------------------------------------------------- storage
     @staticmethod
@@ -418,8 +420,10 @@ class YouTubeSource:
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         tmp.replace(path)
 
-    def _save_state(self) -> None:
+    def _save_state(self, changed: bool = False) -> None:
         self._write(self.state_path, self._state)
+        if changed:
+            self.version += 1
 
     def _section(self, name: str, default):
         return self._state.setdefault(name, default)
@@ -478,6 +482,7 @@ class YouTubeSource:
         with self._lock:
             self._data = data
             self._matcher = Matcher(videos)
+            self.version += 1
         self._check_search_finds()
         return len(videos)
 
@@ -499,7 +504,7 @@ class YouTubeSource:
                 if record.get("video") and record["video"]["id"] not in still:
                     record["video"] = None
                     record["checked"] = now
-            self._save_state()
+            self._save_state(changed=True)
 
     # ------------------------------------------------------------- searching
     def searches_left(self) -> int:
@@ -564,7 +569,7 @@ class YouTubeSource:
                     record["video"] = {k: v for k, v in video.items() if k != "years"}
                     found.append(key)
                 films[key] = record
-                self._save_state()
+                self._save_state(changed=record["video"] is not None)
         with self._lock:
             self._state["last_search"] = {
                 "at": self.clock().isoformat(timespec="seconds"),
@@ -595,12 +600,12 @@ class YouTubeSource:
             blocked = self._section("blocked", [])
             if not any(b["channel_id"] == channel_id for b in blocked):
                 blocked.append({"channel_id": channel_id, "name": name})
-            self._save_state()
+            self._save_state(changed=True)
 
     def unblock(self, channel_id: str) -> None:
         with self._lock:
             self._state["blocked"] = [b for b in self._section("blocked", []) if b["channel_id"] != channel_id]
-            self._save_state()
+            self._save_state(changed=True)
 
     def untrust(self, channel_id: str) -> None:
         with self._lock:
@@ -609,7 +614,7 @@ class YouTubeSource:
             for record in self._section("films", {}).values():
                 if record.get("video") and record["video"].get("channel_id") == channel_id:
                     record["video"] = None
-            self._save_state()
+            self._save_state(changed=True)
 
     def status(self) -> dict:
         with self._lock:

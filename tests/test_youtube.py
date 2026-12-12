@@ -429,6 +429,30 @@ def test_old_state_is_cleaned_up(tmp_path):
         source.block("UClgRkhTL3_hImCAmdLfDE4g")
 
 
+def test_profiles_refresh_when_youtube_finds_change(tmp_path):
+    film = {"id": "f", "title": "Gone Girl | Ganzer Film", "channel": "Kino", "channel_id": "UCkino", "minutes": 149}
+    (tmp_path / "youtube_state.json").write_text(json.dumps({
+        "suggestions": {"UCkino": {"name": "Kino", "films": {"gone girl|2014": {
+            "name": "Gone Girl", "year": 2014, "video": film}}}},
+    }), encoding="utf-8")
+    store = ProfileStore(tmp_path)
+    anna = store.create("Anna", "anna-pw")
+    anna.save_watchlist(SAMPLE_CSV.read_bytes())
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [])
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), lambda *a, **k: PlainBackend(),
+                     refresh_hour=None, youtube=source)
+    assert jobs.refresh_if_youtube_changed()  # after a start: the old suggestions reach the profiles
+    assert jobs.status(anna.id)["state"] == "queued"
+    jobs.run(anna.id)
+    offers = store.get(anna.id).results()["films"]["gone girl|2014"]["offers"]
+    assert [o["url"] for o in offers] == ["https://www.youtube.com/watch?v=f"]
+    assert not jobs.refresh_if_youtube_changed()  # nothing new
+    source.block("UCkino")
+    assert jobs.refresh_if_youtube_changed()
+    jobs.run(anna.id)
+    assert store.get(anna.id).results()["films"]["gone girl|2014"]["offers"] == []
+
+
 def test_admins_see_search_finds_and_block_channels(tmp_path):
     import requests
 
