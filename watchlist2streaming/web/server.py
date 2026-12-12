@@ -616,6 +616,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"enabled": False}) if method == "GET" else self._error(400, "YouTube is off.")
         if method == "GET" and action == "":
             return self._json(youtube.status())
+        if method == "POST" and action == "/search":
+            if youtube.searches_left() <= 0:
+                return self._error(400, "No searches left today.")
+            threading.Thread(target=jobs.search_youtube, name="w2s-youtube-search", daemon=True).start()
+            return self._json({**youtube.status(), "searching": True})
         if method != "POST" or action not in ("/trust", "/ignore", "/untrust"):
             return self._error(404, "Not found")
         channel_id = str(self._json_body().get("channel_id", ""))[:64]

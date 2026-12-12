@@ -244,5 +244,9 @@
 "yt_trusted": "أصبحت {name} موثوقة؛ ستظهر أفلامها قريبًا.",
 "yt_ignore": "تجاهل",
 "yt_no_suggestions": "لا جديد.",
+"yt_searching": "جارٍ البحث…",
+"yt_last_search": "آخر بحث {date}: بُحث عن {searched}، وُجد {found}، ينتظر {waiting}.",
+"yt_no_search_yet": "لم يجرِ بحث بعد. يبدأ تلقائيًا عندما لا يكون هناك تحديث قيد التشغيل.",
+"yt_search_now": "ابحث الآن",
 "date_format": "%Y-%m-%d %H:%M"
 }

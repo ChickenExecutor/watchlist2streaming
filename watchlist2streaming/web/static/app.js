@@ -1454,6 +1454,21 @@ function youtubeAdmin(p) {
         ? t("yt_status", { films: s.films, sources: s.sources.length, date: formatDate(s.scanned) })
         : t("yt_not_scanned")),
       h("p", { class: "note" }, t("yt_searches", { left: s.searches_left, budget: s.budget, searched: s.searched })),
+      h("p", { class: "note" }, s.searching ? t("yt_searching")
+        : s.last_search ? t("yt_last_search", { date: formatDate(s.last_search.at), searched: s.last_search.searched,
+          found: s.last_search.found, waiting: s.last_search.waiting })
+          : t("yt_no_search_yet")),
+      h("button", {
+        disabled: !s.searches_left || s.searching,
+        onclick: async () => {
+          try {
+            draw(await api("POST", base + "/search", {}));
+            setTimeout(() => api("GET", base).then(draw).catch(() => {}), 15000);
+          } catch (e) {
+            toast(e.message);
+          }
+        },
+      }, t("yt_search_now")),
       h("label", { class: "title" }, t("yt_sources")),
       h("div", { class: "yt-sources" }, s.sources.map((x) => h("div", { class: "list-row" },
         h("span", {}, x.name),

@@ -102,7 +102,7 @@ class JobRunner:
                     self.search_youtube()
             except Exception:  # keep the loop alive
                 log.exception("YouTube update failed")
-            time.sleep(600)
+            time.sleep(60)
 
     def idle(self) -> bool:
         with self._lock:
@@ -145,6 +145,11 @@ class JobRunner:
                 if entry.key in candidates:
                     titles = candidates[entry.key][3] + titles
                 candidates[entry.key] = (entry.key, entry.name, entry.year, titles)
+        waiting = sum(1 for key in candidates if youtube.wants_search(key))
+        if not waiting:
+            return 0
+        log.info("YouTube search: %d film(s) nobody can watch, %d to search, %d searches left today",
+                 len(candidates), waiting, youtube.searches_left())
         found = youtube.search(candidates.values())
         for profile_id in {pid for key in found for pid in owners.get(key, ())}:
             self.enqueue(profile_id)  # cached lookups: quick

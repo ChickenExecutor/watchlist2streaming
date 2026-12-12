@@ -244,5 +244,9 @@
 "yt_trusted": "{name} wordt nu vertrouwd; de films verschijnen zo.",
 "yt_ignore": "Negeren",
 "yt_no_suggestions": "Niets nieuws.",
+"yt_searching": "Bezig met zoeken…",
+"yt_last_search": "Laatste zoekactie {date}: {searched} gezocht, {found} gevonden, {waiting} wachten nog.",
+"yt_no_search_yet": "Nog niet gezocht. Het zoeken start vanzelf zodra er geen verversing loopt.",
+"yt_search_now": "Nu zoeken",
 "date_format": "%d-%m-%Y %H:%M"
 }

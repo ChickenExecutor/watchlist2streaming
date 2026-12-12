@@ -244,5 +244,9 @@
 "yt_trusted": "Теперь {name} доверенный; фильмы скоро появятся.",
 "yt_ignore": "Игнорировать",
 "yt_no_suggestions": "Ничего нового.",
+"yt_searching": "Идёт поиск…",
+"yt_last_search": "Последний поиск {date}: искали {searched}, найдено {found}, ждут {waiting}.",
+"yt_no_search_yet": "Поиска ещё не было. Он начнётся сам, когда не будет обновлений.",
+"yt_search_now": "Искать сейчас",
 "date_format": "%d.%m.%Y %H:%M"
 }

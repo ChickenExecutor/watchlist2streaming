@@ -317,6 +317,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_trusted": "{name} is trusted now; its films will show up shortly.",
         "yt_ignore": "Ignore",
         "yt_no_suggestions": "Nothing new.",
+        "yt_searching": "Searching…",
+        "yt_last_search": "Last search {date}: {searched} searched, {found} found, {waiting} still waiting.",
+        "yt_no_search_yet": "No search yet. It starts by itself when no refresh is running.",
+        "yt_search_now": "Search now",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -610,6 +614,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_trusted": "{name} ist jetzt vertrauenswürdig; die Filme erscheinen gleich.",
         "yt_ignore": "Ignorieren",
         "yt_no_suggestions": "Nichts Neues.",
+        "yt_searching": "Suche läuft…",
+        "yt_last_search": "Letzte Suche {date}: {searched} gesucht, {found} gefunden, {waiting} warten noch.",
+        "yt_no_search_yet": "Noch keine Suche. Sie startet von selbst, sobald keine Aktualisierung läuft.",
+        "yt_search_now": "Jetzt suchen",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

@@ -501,6 +501,14 @@ class YouTubeSource:
                         suggestion["films"][key] = {"name": name, "year": year, "video": video}
                 films[key] = record
                 self._save_state()
+        with self._lock:
+            self._state["last_search"] = {
+                "at": self.clock().isoformat(timespec="seconds"),
+                "searched": searched,
+                "found": len(found),
+                "waiting": max(0, len(todo) - searched),
+            }
+            self._save_state()
         if searched:
             log.info("YouTube search: %d film(s) searched, %d found on trusted channels, %d searches left today",
                      searched, len(found), self.searches_left())
@@ -560,6 +568,7 @@ class YouTubeSource:
                 "searches_left": self.searches_left(),
                 "budget": self.budget,
                 "searched": len(films),
+                "last_search": self._state.get("last_search"),
                 "suggestions": [
                     {
                         "channel_id": cid,

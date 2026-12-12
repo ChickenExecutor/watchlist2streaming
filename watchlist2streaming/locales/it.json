@@ -244,5 +244,9 @@
 "yt_trusted": "{name} ora è attendibile; i suoi film appariranno a breve.",
 "yt_ignore": "Ignora",
 "yt_no_suggestions": "Niente di nuovo.",
+"yt_searching": "Ricerca in corso…",
+"yt_last_search": "Ultima ricerca {date}: {searched} cercati, {found} trovati, {waiting} in attesa.",
+"yt_no_search_yet": "Nessuna ricerca ancora. Parte da sola quando nessun aggiornamento è in corso.",
+"yt_search_now": "Cerca ora",
 "date_format": "%d/%m/%Y %H:%M"
 }

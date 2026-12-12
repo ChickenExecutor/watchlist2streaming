@@ -244,5 +244,9 @@
 "yt_trusted": "{name} ahora es de confianza; sus películas aparecerán en breve.",
 "yt_ignore": "Ignorar",
 "yt_no_suggestions": "Nada nuevo.",
+"yt_searching": "Buscando…",
+"yt_last_search": "Última búsqueda {date}: {searched} buscadas, {found} encontradas, {waiting} pendientes.",
+"yt_no_search_yet": "Aún no hay búsquedas. Empieza sola cuando no hay ninguna actualización en curso.",
+"yt_search_now": "Buscar ahora",
 "date_format": "%d/%m/%Y %H:%M"
 }

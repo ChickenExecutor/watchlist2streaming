@@ -419,6 +419,8 @@ def test_admins_trust_or_ignore_suggested_channels(tmp_path):
         assert status["suggestions"] == [] and status["sources"][-1]["removable"]
         status = anna.post(a_url + "/untrust", json={"channel_id": STUDIOCANAL}).json()
         assert len(status["sources"]) == 1
+        assert status["last_search"]["searched"] == 1 and status["last_search"]["waiting"] == 0
+        assert anna.post(a_url + "/search", json={}).json()["searching"]
         assert anna.post(a_url + "/bogus", json={}).status_code == 404
     finally:
         server.shutdown()
