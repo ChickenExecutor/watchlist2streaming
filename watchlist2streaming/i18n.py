@@ -1,11 +1,32 @@
-"""User-interface texts in English and German."""
+"""User-interface texts.
+
+English and German live in this file. The other languages are JSON files in
+``locales/`` (one per language code) with the same keys as English; a locale
+file may also carry keys that this app does not use, which are ignored.
+"""
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Callable
 
-LANGUAGES = {"en": "English", "de": "Deutsch"}
+LANGUAGES = {
+    "en": "English",
+    "de": "Deutsch",
+    "fr": "Français",
+    "es": "Español",
+    "it": "Italiano",
+    "nl": "Nederlands",
+    "pt": "Português",
+    "uk": "Українська",
+    "ru": "Русский",
+    "ar": "العربية",
+    "fa": "فارسی",
+}
+RTL_LANGUAGES = frozenset({"ar", "fa"})
 DEFAULT_LANGUAGE = "en"
+LOCALES_DIR = Path(__file__).parent / "locales"
 
 STRINGS: dict[str, dict[str, str]] = {
     "en": {
@@ -310,6 +331,23 @@ STRINGS: dict[str, dict[str, str]] = {
         "date_format": "%d.%m.%Y %H:%M",
     },
 }
+
+
+def _load_locales() -> None:
+    english = STRINGS["en"]
+    for code in LANGUAGES:
+        path = LOCALES_DIR / f"{code}.json"
+        if code in STRINGS or not path.exists():
+            continue
+        table = json.loads(path.read_text(encoding="utf-8"))
+        STRINGS[code] = {key: text for key, text in table.items() if key in english}
+
+
+_load_locales()
+
+
+def is_rtl(language: str) -> bool:
+    return language in RTL_LANGUAGES
 
 
 def translator(language: str) -> Callable[..., str]:
