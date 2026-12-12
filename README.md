@@ -29,7 +29,11 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
   and as a sort order. Read from each film's Letterboxd page and cached for a week; only after you
   confirm the Letterboxd Terms of Use notice.
 - **Swipe**: go through the films the current filters show one at a time, say yes or no, and get a
-  list of the films you'd watch. Nothing is saved.
+  list of the films you'd watch. In the lightweight version the result (and every movie night's
+  matches) is saved automatically and can be deleted with one click.
+- **Other lists** (lightweight version): add any public Letterboxd list by its link (synced nightly
+  with the watchlist), or import lists from your Letterboxd export (.zip). Chips above the films
+  choose which lists are shown; saved swipe results can be shown the same way.
 - **Movie night** (lightweight version): one person starts it and shares a 4-letter code, the
   others join from their own profile. Everyone swipes the combined watchlists (streamable films)
   on their own phone; a film everyone says yes to is a match. Ends after 24 hours.

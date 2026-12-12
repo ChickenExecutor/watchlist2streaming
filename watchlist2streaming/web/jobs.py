@@ -52,6 +52,7 @@ class JobRunner:
         self._status: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._last_nightly: str | None = None
+        self._again: dict[str, tuple[bool, bool]] = {}  # asked for while running: run once more
 
     # ------------------------------------------------------------- status
     def status(self, profile_id: str) -> dict:
@@ -71,7 +72,11 @@ class JobRunner:
     def enqueue(self, profile_id: str, *, sync: bool = False, force: bool = False) -> dict:
         with self._lock:
             state = (self._status.get(profile_id) or {}).get("state")
-        if state not in ("queued", "running"):
+        if state == "running":  # e.g. a list added during a refresh: it needs another one
+            with self._lock:
+                old_sync, old_force = self._again.get(profile_id, (False, False))
+                self._again[profile_id] = (old_sync or sync, old_force or force)
+        elif state != "queued":
             self._set(profile_id, state="queued", done=0, total=0, error=None, warning=None, ratings_error=None)
             self._queue.put((profile_id, sync, force))
         return self.status(profile_id)
@@ -89,6 +94,10 @@ class JobRunner:
             except Exception as exc:  # keep the worker alive whatever happens
                 log.exception("Refresh of %s failed", profile_id)
                 self._set(profile_id, state="idle", error=str(exc))
+            with self._lock:
+                again = self._again.pop(profile_id, None)
+            if again:
+                self.enqueue(profile_id, sync=again[0], force=again[1])
 
     def _scheduler(self) -> None:
         while True:
@@ -119,6 +128,8 @@ class JobRunner:
                 profile.save_settings(settings)
             except letterboxd.LetterboxdError as exc:
                 self._set(profile_id, warning=str(exc))
+        if sync and settings.letterboxd_tos_ack:
+            self._sync_lists(profile)
 
         entries = profile.entries()
         if not entries:
@@ -164,6 +175,32 @@ class JobRunner:
             done=len(entries),
             finished_at=datetime.now().isoformat(timespec="seconds"),
         )
+
+
+    def _sync_lists(self, profile: Profile, only: str | None = None) -> None:
+        """Read the profile's Letterboxd lists (or just one) from letterboxd.com."""
+        lists = [m for m in profile.lists() if m["kind"] == "letterboxd" and (only is None or m["id"] == only)]
+        for meta in lists:
+            self._set(profile.id, phase="sync")
+            try:
+                title, entries = letterboxd.sync_list(meta["url"], profile.list_path(meta["id"]))
+            except letterboxd.LetterboxdError as exc:
+                profile.update_list_meta(meta["id"], error=str(exc))
+                self._set(profile.id, warning=f"{meta.get('name') or meta['url']}: {exc}")
+                continue
+            except ProfileError:  # deleted while it was being read
+                continue
+            if not profile.has_list(meta["id"]):  # deleted while it was being read
+                profile.list_path(meta["id"]).unlink(missing_ok=True)
+                continue
+            room = profile.room_for(meta["id"])
+            if len(entries) > room:
+                profile.save_list("letterboxd", entries[:room], list_id=meta["id"])
+                self._set(profile.id, warning=f"{title or meta['url']}: only the first {room} films fit.")
+            profile.update_list_meta(
+                meta["id"], name=title or meta.get("name"), error=None,
+                last_sync=datetime.now().isoformat(timespec="minutes"),
+            )
 
 
 def wants_ratings(settings) -> bool:

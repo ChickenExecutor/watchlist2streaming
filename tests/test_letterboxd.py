@@ -171,3 +171,93 @@ def test_sync_writes_letterboxd_format_csv(tmp_path):
     entries = parse_watchlist(path)
     assert [(e.name, e.year) for e in entries] == [("Synecdoche, New York", 2008), ("Caché", 2005)]
     assert path.read_text().splitlines()[0] == "Date,Name,Year,Letterboxd URI"
+
+
+# ----------------------------------------------------------------- lists
+from watchlist2streaming.letterboxd import (  # noqa: E402
+    parse_export_list,
+    parse_export_zip,
+    parse_list_url,
+    sync_list,
+)
+
+LIST_PAGE_1 = """
+<html><head><meta property="og:title" content="Neo-noir &amp; friends" /></head><body>
+<ul class="js-list-entries poster-list -p125 -grid film-list">
+  <li class="poster-container numbered-list-item">
+    <div class="react-component" data-item-name="Heat (1995)" data-item-slug="heat" data-item-link="/film/heat/"></div>
+  </li>
+</ul>
+<div class="pagination"><a class="next" href="/filmfan/list/neo-noir/page/2/">Next</a>
+<a href="/filmfan/watchlist/page/9/">unrelated</a></div>
+</body></html>
+"""
+LIST_PAGE_2 = """
+<ul><li><div class="react-component" data-item-name="Drive (2011)" data-item-slug="drive"
+  data-item-link="/film/drive/"></div></li></ul>
+"""
+
+
+def test_parse_list_url():
+    assert parse_list_url("https://letterboxd.com/filmfan/list/neo-noir/") == ("filmfan", "neo-noir")
+    assert parse_list_url("letterboxd.com/filmfan/list/neo-noir") == ("filmfan", "neo-noir")
+    assert parse_list_url("https://letterboxd.com/filmfan/list/neo-noir/by/release/?x=1") == ("filmfan", "neo-noir")
+    for bad in ("https://evil.com/filmfan/list/x/", "https://letterboxd.com/filmfan/watchlist/", "", "javascript:x"):
+        with pytest.raises(LetterboxdError):
+            parse_list_url(bad)
+
+
+def test_sync_list_reads_all_pages_and_the_title(tmp_path):
+    pages = {
+        "https://letterboxd.com/filmfan/list/neo-noir/": LIST_PAGE_1,
+        "https://letterboxd.com/filmfan/list/neo-noir/page/2/": LIST_PAGE_2,
+    }
+    session = FakeSession(lambda m, u, k: _html(pages[u]) if u in pages else FakeResponse(None, 404))
+    client = LetterboxdClient(session=session, delay=0)
+    path = tmp_path / "lists" / "l-1.csv"
+    title, entries = sync_list("https://letterboxd.com/filmfan/list/neo-noir/", path, client)
+    assert title == "Neo-noir & friends"
+    assert [(e.name, e.year) for e in entries] == [("Heat", 1995), ("Drive", 2011)]
+    assert [e.name for e in parse_watchlist(path)] == ["Heat", "Drive"]
+    assert len(session.calls) == 2  # the watchlist link on the page is ignored
+
+    missing = LetterboxdClient(session=FakeSession(lambda m, u, k: FakeResponse(None, 404)), delay=0)
+    with pytest.raises(LetterboxdError, match="list not found"):
+        sync_list("https://letterboxd.com/filmfan/list/gone/", tmp_path / "x.csv", missing)
+
+
+EXPORT_LIST = """Letterboxd list export v7
+Date,Name,Tags,URL,Description
+2024-03-01,Comfort films,,https://boxd.it/abcd,"Rainy days"
+
+Position,Name,Year,URL,Description
+1,Paddington 2,2017,https://boxd.it/aaaa,
+2,"Amélie",2001,https://boxd.it/bbbb,"So good, really"
+3,Paddington 2,2017,https://boxd.it/aaaa,
+"""
+
+
+def test_parse_export_list():
+    name, entries = parse_export_list(EXPORT_LIST)
+    assert name == "Comfort films"
+    assert [(e.name, e.year, e.uri, e.added) for e in entries] == [
+        ("Paddington 2", 2017, "https://boxd.it/aaaa", date(2024, 3, 1)),
+        ("Amélie", 2001, "https://boxd.it/bbbb", date(2024, 3, 1)),
+    ]
+
+
+def test_parse_export_zip():
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("letterboxd-filmfan-2026/lists/comfort-films.csv", EXPORT_LIST)
+        z.writestr("letterboxd-filmfan-2026/lists/empty.csv", "Letterboxd list export v7\n")
+        z.writestr("letterboxd-filmfan-2026/watchlist.csv", "Date,Name,Year,Letterboxd URI\n")
+        z.writestr("letterboxd-filmfan-2026/lists/../../evil.csv", EXPORT_LIST)
+    lists = parse_export_zip(buf.getvalue())
+    assert [(name, len(entries)) for name, entries in lists] == [("Comfort films", 2)]
+
+    with pytest.raises(LetterboxdError):
+        parse_export_zip(b"not a zip")

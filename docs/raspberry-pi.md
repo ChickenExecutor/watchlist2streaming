@@ -54,8 +54,8 @@ Edit `/etc/watchlist2streaming.env` (`sudo nano /etc/watchlist2streaming.env`), 
 | `W2S_REFRESH_HOUR` | Hour of the nightly refresh. It syncs from Letterboxd for profiles that enabled syncing, then updates availability. `-1` turns it off. |
 | `W2S_WORKERS` | Parallel lookups (2 for a Zero, 4–6 for a Pi 3/4/5) |
 
-Data lives in `data-lite/` inside the repository folder: one folder per profile plus a shared
-cache, so a film on several watchlists is only looked up once.
+Data lives in `data-lite/` inside the repository folder: one folder per profile (watchlist,
+other Letterboxd lists, saved swipe results) plus a shared cache, so a film on several watchlists is only looked up once.
 
 ## Access from outside your home
 

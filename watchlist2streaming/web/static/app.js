@@ -20,6 +20,7 @@ const state = {
   tab: "films",
   pollTimer: null,
   swipe: null, // { keys, answers, done } while swiping; kept for this browser tab only
+  listSel: null, // ids of the lists whose films are shown (null: the default ones)
   night: null, // movie night: { code, view, films, seen, results } while taking part
   nightTimer: null,
 };
@@ -95,7 +96,7 @@ async function api(method, path, body, raw = false) {
   if (body !== undefined) {
     if (raw) {
       options.body = body;
-      options.headers["Content-Type"] = "text/csv";
+      options.headers["Content-Type"] = body instanceof Blob ? "application/zip" : "text/csv";
     } else {
       options.body = JSON.stringify(body);
       options.headers["Content-Type"] = "application/json";
@@ -296,6 +297,11 @@ async function openProfile(id) {
   }
   state.page = 1;
   state.swipe = loadSwipe(id);
+  try {
+    state.listSel = JSON.parse(localStorage.getItem("w2s.lists." + id) || "null");
+  } catch {
+    state.listSel = null;
+  }
   stopNight();
   render();
   watchStatus(profile.status);
@@ -412,12 +418,68 @@ function groupOffers(offers) {
     a.provider.localeCompare(b.provider));
 }
 
-/** The films as shown: with grouped services when "Simplify services" is on. */
-function films() {
+/** All films of the profile: with grouped services when "Simplify services" is on. */
+function allFilms() {
   if (!simplify()) return state.profile.films;
   return state.profile.films.map((film) => (film.availability
     ? { ...film, availability: { ...film.availability, offers: groupOffers(film.availability.offers || []) } }
     : film));
+}
+
+/** The films of the lists chosen above the films. */
+function films() {
+  const all = allFilms();
+  if ((state.profile.lists || []).length < 2) return all;
+  const chosen = selectedLists();
+  return all.filter((f) => (f.lists || []).some((id) => chosen.has(id)));
+}
+
+/* ------------------------------------------------------------------ lists */
+const SOURCE_KINDS = ["watchlist", "letterboxd", "import"];
+
+function listName(meta) {
+  if (meta.kind === "watchlist") return t("list_watchlist");
+  if (meta.kind === "swipe" || meta.kind === "night") return listLabel(meta);
+  return meta.name || meta.url || meta.id;
+}
+
+function selectedLists() {
+  const lists = state.profile.lists || [];
+  const ids = new Set(lists.map((m) => m.id));
+  const chosen = (state.listSel || []).filter((id) => ids.has(id));
+  return new Set(chosen.length ? chosen : lists.filter((m) => SOURCE_KINDS.includes(m.kind)).map((m) => m.id));
+}
+
+function setSelectedLists(ids) {
+  state.listSel = [...ids];
+  localStorage.setItem("w2s.lists." + state.profile.id, JSON.stringify(state.listSel));
+  state.page = 1;
+  render();
+}
+
+function listChips() {
+  const lists = state.profile.lists || [];
+  if (lists.length < 2) return null;
+  const chosen = selectedLists();
+  const order = (m) => (SOURCE_KINDS.includes(m.kind) ? 0 : 1);
+  return h("div", { class: "chips list-chips" },
+    [...lists].sort((a, b) => order(a) - order(b)).map((m) => h("button", {
+      class: "chip-toggle" + (chosen.has(m.id) ? " on" : ""),
+      onclick: () => {
+        const next = new Set(chosen);
+        if (next.has(m.id)) next.delete(m.id);
+        else next.add(m.id);
+        if (next.size) setSelectedLists(next);
+      },
+    }, `${listName(m)} (${m.count})`)));
+}
+
+function listsCaption(film) {
+  const lists = state.profile.lists || [];
+  if (lists.length < 2 || !(film.lists || []).length) return null;
+  const byId = new Map(lists.map((m) => [m.id, m]));
+  const names = film.lists.map((id) => byId.get(id)).filter(Boolean).map(listName);
+  return h("div", { class: "caption lists" }, t("list_on", { names: names.join(", ") }));
 }
 
 /** Subscriptions as shown (grouped names when simplifying). */
@@ -505,7 +567,7 @@ function render() {
   const available = shown.filter((f) => f.availability?.offers?.length).length;
   const mine = shown.filter((f) => includedIn(f, subs).length).length;
   const metrics = h("div", { class: "metrics" },
-    metric(t("metric_total"), p.films.length),
+    metric((p.lists || []).length > 1 ? t("metric_total_lists") : t("metric_total"), shown.length),
     metric(t("metric_available"), available),
     metric(t("metric_mine"), subs.size ? mine : "–"),
     metric(t("metric_shown"), visible.length));
@@ -519,7 +581,7 @@ function render() {
     const swiping = state.tab === "swipe" && (state.night
       ? !state.night.results && state.night.view.queue.length > 0
       : state.swipe && !state.swipe.done && state.swipe.answers.length < state.swipe.keys.length);
-    if (!swiping) body.push(metrics, searchBar(), state.showFilters ? filterPanel() : null);
+    if (!swiping) body.push(metrics, listChips(), searchBar(), state.showFilters ? filterPanel() : null);
     body.push(
       h("div", { class: "tabs" },
         tabButton("films", t("tab_films")), tabButton("swipe", t("tab_swipe")),
@@ -641,6 +703,7 @@ function card(film, offers, subs) {
     : h("div", { class: "poster empty" }, "🎬");
   const body = [h("h3", {}, title, " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film))];
   if (title !== film.name) body.push(h("div", { class: "caption" }, film.name));
+  body.push(listsCaption(film));
   const mine = includedIn(film, subs);
   if (mine.length) body.push(h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })));
   if (!a) body.push(h("div", { class: "caption" }, t("pending")));
@@ -793,7 +856,7 @@ async function deleteLists(path, confirmText) {
 function savedSection(subs) {
   const saved = savedLists();
   if (!saved.length) return null;
-  const byList = (id) => films().filter((f) => (f.lists || []).includes(id));
+  const byList = (id) => allFilms().filter((f) => (f.lists || []).includes(id));
   return h("div", { class: "saved" },
     h("h3", {}, t("saved_title")),
     h("p", { class: "note" }, t("saved_note")),
@@ -829,7 +892,7 @@ function swipeReset() {
 }
 
 function swipeView(visible, subs) {
-  const byKey = new Map(films().map((f) => [f.key, f]));
+  const byKey = new Map(allFilms().map((f) => [f.key, f]));
   const offersFor = (film) => {
     const passing = (film.availability?.offers || []).filter((o) => offerPasses(o, state.filters, subs));
     return passing.length ? passing : film.availability?.offers || [];
@@ -1322,7 +1385,7 @@ function deleteProfileForm(p, close) {
         password.select();
         return toast(e.message === "Wrong password" ? t("login_failed") : e.message);
       }
-      for (const key of ["w2s.filters." + p.id, "w2s.swipe." + p.id, "w2s.night." + p.id]) {
+      for (const key of ["w2s.filters." + p.id, "w2s.swipe." + p.id, "w2s.night." + p.id, "w2s.lists." + p.id]) {
         localStorage.removeItem(key);
         sessionStorage.removeItem(key);
       }
@@ -1336,6 +1399,103 @@ function deleteProfileForm(p, close) {
   p.has_password ? password : null,
   h("button", { type: "submit", class: "danger" }, t("delete_profile")));
   return h("details", { class: "danger-details" }, h("summary", {}, t("delete_profile")), form);
+}
+
+function listsSection(p, s, redraw) {
+  const added = async (metas) => {
+    const chosen = selectedLists();
+    metas.forEach((m) => chosen.add(m.id));
+    state.listSel = [...chosen];
+    localStorage.setItem("w2s.lists." + p.id, JSON.stringify(state.listSel));
+    await reloadProfile();
+    watchStatus(await api("GET", `/profiles/${p.id}/status`));
+    redraw();
+  };
+  const rows = (p.lists || []).filter((m) => m.kind === "letterboxd" || m.kind === "import").map((m) => {
+    const details = [t("saved_count", { count: m.count })];
+    if (m.kind === "letterboxd") {
+      details.push(m.last_sync ? t("list_synced", { when: formatDate(m.last_sync) }) : t("list_syncing"));
+    } else details.push(t("list_imported", { when: formatDate(m.updated || m.created) }));
+    return h("div", { class: "list-row" },
+      h("span", { class: "saved-label" },
+        m.kind === "letterboxd" && safeUrl(m.url)
+          ? h("a", { href: m.url, target: "_blank", rel: "noopener noreferrer" }, listName(m))
+          : listName(m),
+        h("small", {}, details.join(" · ")),
+        m.error ? h("small", { class: "status error" }, m.error) : null),
+      h("button", {
+        class: "inline-btn", title: t("saved_delete"), "aria-label": t("saved_delete"),
+        onclick: async () => {
+          if (!confirm(t("list_delete_confirm", { name: listName(m) }))) return;
+          await deleteLists("/" + m.id);
+          redraw();
+        },
+      }, "🗑"));
+  });
+
+  const link = h("input", {
+    type: "url", placeholder: t("list_link_placeholder"), disabled: !s.letterboxd_tos_ack,
+    autocapitalize: "none", autocomplete: "off", spellcheck: "false",
+  });
+  const addForm = h("form", {
+    class: "searchbar",
+    onsubmit: async (e) => {
+      e.preventDefault();
+      if (!link.value.trim()) return;
+      try {
+        const meta = await api("POST", `/profiles/${p.id}/lists`, { url: link.value.trim() });
+        toast(t("list_added"));
+        await added([meta]);
+      } catch (err) {
+        toast(err.message);
+      }
+    },
+  }, link, h("button", { type: "submit", disabled: !s.letterboxd_tos_ack }, t("list_add")));
+
+  const picker = h("div", { class: "stack" });
+  const file = h("input", { type: "file", accept: ".zip,application/zip" });
+  file.addEventListener("change", async () => {
+    picker.replaceChildren();
+    if (!file.files.length) return;
+    const zip = file.files[0];
+    try {
+      const preview = await api("POST", `/profiles/${p.id}/lists/import?preview=1`, zip, true);
+      const boxes = preview.lists.map((x) => h("input", { type: "checkbox", value: String(x.index) }));
+      picker.replaceChildren(
+        h("div", { class: "checklist" }, preview.lists.map((x, i) =>
+          h("label", {}, boxes[i], `${x.name} (${x.count})`))),
+        h("button", {
+          class: "primary",
+          onclick: async () => {
+            const pick = boxes.filter((b) => b.checked).map((b) => b.value);
+            if (!pick.length) return;
+            try {
+              const result = await api("POST", `/profiles/${p.id}/lists/import?pick=${pick.join(",")}`, zip, true);
+              toast(t("list_import_done", { count: result.lists.length }));
+              file.value = "";
+              picker.replaceChildren();
+              await added(result.lists);
+            } catch (err) {
+              toast(err.message);
+            }
+          },
+        }, t("list_import_button")));
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  return h("div", { class: "section" },
+    h("h3", {}, t("lists_title")),
+    h("p", { class: "note" }, t("lists_help")),
+    rows,
+    h("span", { class: "note" }, t("list_add_link")),
+    s.letterboxd_tos_ack ? null : h("p", { class: "note" }, t("list_need_ack")),
+    addForm,
+    h("span", { class: "note" }, t("list_import")),
+    h("p", { class: "note" }, t("list_import_help")),
+    file,
+    picker);
 }
 
 function settingsContent(redraw, close) {
@@ -1485,6 +1645,8 @@ function settingsContent(redraw, close) {
     h("p", { class: "note" }, t("upload_help")),
     file);
 
+  const lists = listsSection(p, s, redraw);
+
   const refresh = h("div", { class: "section" },
     h("button", {
       onclick: async () => {
@@ -1497,7 +1659,7 @@ function settingsContent(redraw, close) {
   return h("div", {},
     h("div", { class: "dialog-head" }, h("h2", {}, `⚙️ ${t("settings")} · ${p.name}`),
       h("button", { onclick: close, "aria-label": t("close") }, "✕")),
-    h("div", { class: "dialog-body" }, general, subscriptions, sync, upload, refresh, account,
+    h("div", { class: "dialog-body" }, general, subscriptions, sync, upload, lists, refresh, account,
       p.is_admin ? adminSection(p) : null));
 }
 

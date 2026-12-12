@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from .. import backends
+from .. import backends, letterboxd
 from ..cache import AvailabilityCache
 from ..i18n import LANGUAGES, RTL_LANGUAGES, STRINGS
 from ..watchlist import WatchlistError
@@ -46,7 +46,8 @@ STATIC_FILES = {
     "/icon.svg": ("icon.svg", "image/svg+xml"),
 }
 MAX_SAVED_FILMS = 2000
-MAX_BODY = 2 * 1024 * 1024  # watchlist CSVs are a few KB
+MAX_BODY = 2 * 1024 * 1024
+MAX_EXPORT_ZIP = 40 * 1024 * 1024  # Letterboxd's data export (diary, reviews, lists, ...)  # watchlist CSVs are a few KB
 COOKIE = "w2s_auth"
 PROFILE_COOKIE_DAYS = 90
 SETTABLE = {
@@ -265,6 +266,45 @@ class App:
         return profile.save_list("swipe", entries, list_id=str(list_id) if list_id else None, filters=filters,
                                  swiped=max(0, min(swiped, 100000)))
 
+    def add_letterboxd_list(self, profile_id: str, url: str) -> dict:
+        profile = self.store.get(profile_id)
+        if not profile.settings().letterboxd_tos_ack:
+            raise ProfileError("Confirm the Letterboxd Terms of Use notice first.")
+        try:
+            user, slug = letterboxd.parse_list_url(url)
+        except letterboxd.LetterboxdError as exc:
+            raise ProfileError(str(exc)) from exc
+        url = letterboxd.list_url(user, slug)
+        if any(m.get("url") == url for m in profile.lists()):
+            raise ProfileError("This list is already added.")
+        meta = profile.save_list("letterboxd", [], url=url, owner=user, name=slug.replace("-", " ").capitalize())
+        self.jobs.enqueue(profile_id, sync=True)
+        return meta
+
+    @staticmethod
+    def preview_export(raw: bytes) -> dict:
+        try:
+            found = letterboxd.parse_export_zip(raw)
+        except letterboxd.LetterboxdError as exc:
+            raise ProfileError(str(exc)) from exc
+        return {"lists": [{"index": i, "name": name, "count": len(entries)} for i, (name, entries) in enumerate(found)]}
+
+    def import_export(self, profile_id: str, raw: bytes, picked: set[int]) -> dict:
+        """Import the chosen lists of a Letterboxd export; a list imported before is replaced."""
+        profile = self.store.get(profile_id)
+        try:
+            found = letterboxd.parse_export_zip(raw)
+        except letterboxd.LetterboxdError as exc:
+            raise ProfileError(str(exc)) from exc
+        existing = {m.get("name"): m["id"] for m in profile.lists() if m["kind"] == "import"}
+        saved = []
+        for i, (name, entries) in enumerate(found):
+            if i in picked:
+                saved.append(profile.save_list("import", entries, list_id=existing.get(name), name=name))
+        if saved:
+            self.refresh_if_needed(profile_id)
+        return {"lists": saved}
+
     def delete_lists(self, profile_id: str, list_ids: set[str]) -> int:
         profile = self.store.get(profile_id)
         gone = profile.delete_lists(list_ids)
@@ -355,9 +395,9 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
-    def _body(self) -> bytes:
+    def _body(self, limit: int = MAX_BODY) -> bytes:
         length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
+        if length > limit:
             raise ValueError("Request too large")
         return self.rfile.read(length) if length else b""
 
@@ -495,6 +535,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(app.profile_view(pid))
         if method == "POST" and action == "/saved":
             return self._json(app.save_swipe(pid, self._json_body()))
+        if method == "POST" and action == "/lists" and sub is None:
+            return self._json(app.add_letterboxd_list(pid, str(self._json_body().get("url", ""))), 201)
+        if method == "POST" and action == "/lists" and sub == "import":
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            raw = self._body(MAX_EXPORT_ZIP)
+            if "preview=1" in query:
+                return self._json(app.preview_export(raw))
+            m_pick = re.search(r"(?:^|&)pick=([0-9,]*)", query)
+            picked = {int(x) for x in (m_pick.group(1) if m_pick else "").split(",") if x}
+            return self._json(app.import_export(pid, raw, picked), 201)
         if method == "DELETE" and action == "/lists":
             if sub:
                 ids = {sub}

@@ -168,8 +168,31 @@ class Profile:
     def lists_path(self) -> Path:
         return self.dir / "lists.json"
 
-    def _list_path(self, list_id: str) -> Path:
+    def list_path(self, list_id: str) -> Path:
+        if not LIST_ID_RE.match(list_id) or list_id == WATCHLIST_ID:
+            raise ProfileError("Unknown list")
         return self.dir / "lists" / f"{list_id}.csv"
+
+    _list_path = list_path
+
+    def has_list(self, list_id: str) -> bool:
+        return any(m["id"] == list_id for m in self.lists())
+
+    def room_for(self, list_id: str) -> int:
+        """How many films this list may hold, given the profile's other lists."""
+        keys: set[str] = set()
+        for other, others in self.entries_by_list().items():
+            if other != list_id:
+                keys.update(e.key for e in others)
+        return max(0, MAX_FILMS - len(keys))
+
+    def update_list_meta(self, list_id: str, **meta: object) -> None:
+        with self.lock:
+            stored = [m for m in _read_json(self.lists_path, []) if isinstance(m, dict)]
+            for m in stored:
+                if m.get("id") == list_id:
+                    m.update({k: v for k, v in meta.items() if k not in ("id", "kind", "created", "count")})
+            _write_json(self.lists_path, stored)
 
     def lists(self) -> list[dict]:
         """Every list's details, the watchlist first; each with the number of films."""
@@ -197,8 +220,10 @@ class Profile:
     def list_entries(self, list_id: str) -> list[WatchlistEntry]:
         if list_id == WATCHLIST_ID:
             return self.watchlist_entries()
-        path = self._list_path(list_id)
-        if not LIST_ID_RE.match(list_id) or not path.exists():
+        if not LIST_ID_RE.match(list_id):
+            return []
+        path = self.list_path(list_id)
+        if not path.exists():
             return []
         try:
             return parse_watchlist(path)

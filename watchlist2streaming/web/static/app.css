@@ -197,6 +197,9 @@ footer { font-size: .75rem; color: var(--muted); margin-top: 24px; text-align: c
 .swipe-result textarea { width: 100%; font: inherit; font-size: .85rem; }
 
 /* movie night */
+.list-chips { margin: 0 0 10px; }
+.caption.lists { font-size: .8rem; }
+.list-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(128,128,128,.2); }
 .saved { margin-top: 28px; padding-top: 16px; border-top: 1px solid rgba(128,128,128,.25); display: grid; gap: 8px; text-align: start; }
 .saved h3 { margin: 0; text-align: center; }
 .saved .note { text-align: center; margin: 0; }

@@ -725,3 +725,90 @@ def test_movie_night_matches_are_saved_for_everyone(tmp_path):
         assert [m["count"] for m in anna.get(a_url).json()["lists"] if m["kind"] == "night"] == [2]
     finally:
         server.shutdown()
+
+
+def test_letterboxd_lists(web, monkeypatch):
+    session, base = web
+    synced = []
+
+    def fake_sync_list(url, path):
+        synced.append(url)
+        if "broken" in url:
+            raise letterboxd.LetterboxdError("Letterboxd list not found (check the link).")
+        rows = "2024-01-01,Heat,1995,https://boxd.it/heat\n2024-01-01,Se7en,1995,https://boxd.it/29zs\n"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Date,Name,Year,Letterboxd URI\n" + rows, encoding="utf-8")
+        return "Neo-noir", letterboxd.parse_watchlist(path)
+
+    monkeypatch.setattr(letterboxd, "sync_list", fake_sync_list)
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+    url = base + "/api/profiles/anna"
+    session.post(url + "/watchlist", data=SAMPLE_CSV.read_bytes())
+    wait_idle(session, url)
+
+    link = "https://letterboxd.com/filmfan/list/neo-noir/"
+    assert session.post(url + "/lists", json={"url": link}).status_code == 400  # Terms of Use first
+    session.put(url + "/settings", json={"letterboxd_tos_ack": True})
+    wait_idle(session, url)
+    assert session.post(url + "/lists", json={"url": "https://evil.com/x/list/y/"}).status_code == 400
+    meta = session.post(url + "/lists", json={"url": link + "by/name/"}).json()
+    assert meta["kind"] == "letterboxd" and meta["url"] == link and meta["owner"] == "filmfan"
+    assert session.post(url + "/lists", json={"url": link}).status_code == 400  # already added
+    wait_idle(session, url)
+
+    view = session.get(url).json()
+    lists = {m["id"]: m for m in view["lists"]}
+    assert lists[meta["id"]]["name"] == "Neo-noir" and lists[meta["id"]]["count"] == 2
+    assert lists[meta["id"]]["last_sync"]
+    films = {f["key"]: f for f in view["films"]}
+    assert len(films) == 8  # Heat is new, Se7en was already on the watchlist
+    assert films["se7en|1995"]["lists"] == ["watchlist", meta["id"]]
+    assert films["heat|1995"]["availability"]["found"]  # looked up after the sync
+
+    # a broken list shows its error, the others still sync
+    bad = session.post(url + "/lists", json={"url": "https://letterboxd.com/filmfan/list/broken/"}).json()
+    wait_idle(session, url)
+    lists = {m["id"]: m for m in session.get(url).json()["lists"]}
+    assert "not found" in lists[bad["id"]]["error"]
+    assert "not found" in session.get(url + "/status").json()["warning"]
+
+    session.delete(url + "/lists/" + meta["id"])
+    session.delete(url + "/lists/" + bad["id"])
+    view = session.get(url).json()
+    assert [m["id"] for m in view["lists"]] == ["watchlist"] and len(view["films"]) == 7
+
+
+def test_import_lists_from_letterboxd_export(web):
+    import io
+    import zipfile
+
+    session, base = web
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+    url = base + "/api/profiles/anna"
+
+    def export(comfort_rows):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for name, rows in (("Comfort films", comfort_rows), ("Noir", "1,Heat,1995,https://boxd.it/heat,\n")):
+                z.writestr(f"export/lists/{name.lower().replace(' ', '-')}.csv",
+                           f"Letterboxd list export v7\nDate,Name,Tags,URL,Description\n"
+                           f"2024-03-01,{name},,https://boxd.it/x,\n\nPosition,Name,Year,URL,Description\n{rows}")
+        return buf.getvalue()
+
+    raw = export("1,Paddington 2,2017,https://boxd.it/aaaa,\n")
+    preview = session.post(url + "/lists/import?preview=1", data=raw).json()
+    assert preview == {"lists": [{"index": 0, "name": "Comfort films", "count": 1},
+                                 {"index": 1, "name": "Noir", "count": 1}]}
+    assert session.post(url + "/lists/import?preview=1", data=b"nope").status_code == 400
+
+    imported = session.post(url + "/lists/import?pick=0", data=raw).json()["lists"]
+    assert [(m["kind"], m["name"], m["count"]) for m in imported] == [("import", "Comfort films", 1)]
+    wait_idle(session, url)
+    assert [f["name"] for f in session.get(url).json()["films"]] == ["Paddington 2"]
+
+    # importing a newer export replaces the list of the same name
+    raw = export("1,Paddington 2,2017,https://boxd.it/aaaa,\n2,Amélie,2001,https://boxd.it/bbbb,\n")
+    again = session.post(url + "/lists/import?pick=0,1", data=raw).json()["lists"]
+    assert again[0]["id"] == imported[0]["id"] and again[0]["count"] == 2
+    kinds = [m["kind"] for m in session.get(url).json()["lists"]]
+    assert kinds == ["watchlist", "import", "import"]
