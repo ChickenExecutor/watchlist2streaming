@@ -53,9 +53,28 @@ Edit `/etc/watchlist2streaming.env` (`sudo nano /etc/watchlist2streaming.env`), 
 | `TMDB_API_KEY` | Free TMDB key. TMDB is the default data source; without a key, profiles use JustWatch instead. |
 | `W2S_REFRESH_HOUR` | Hour of the nightly refresh. It syncs from Letterboxd for profiles that enabled syncing, then updates availability. `-1` turns it off. |
 | `W2S_WORKERS` | Parallel lookups (2 for a Zero, 4–6 for a Pi 3/4/5) |
+| `YOUTUBE_API_KEY` | YouTube Data API key. Turns on free films from official YouTube channels (see below). |
+| `W2S_YOUTUBE_CHANNELS` | Channels to read instead of the default (Netzkino), as comma-separated handles, e.g. `netzkino,otherchannel` |
 
 Data lives in `data-lite/` inside the repository folder: one folder per profile (watchlist,
 other Letterboxd lists, saved swipe results) plus a shared cache, so a film on several watchlists is only looked up once.
+
+### Free films on YouTube
+
+Some rights holders put whole films on their own YouTube channels for free (with ads), in Germany
+for example Netzkino. With a YouTube Data API key the Pi reads these channels once a week (and right
+after the first start), keeps the full-length videos that play in Germany, and shows matching films
+with a *YouTube* offer under *Free with ads*. Matching goes by title and year, so a rare wrong match
+is possible.
+
+1. In the [Google Cloud Console](https://console.cloud.google.com/) create a project, enable the
+   *YouTube Data API v3* and create an API key (restrict it to that API).
+2. Add it on the Pi only: `sudo nano /etc/watchlist2streaming.env`, line `YOUTUBE_API_KEY=...`, then
+   `sudo systemctl restart watchlist2streaming`. Never put the key into the repository or a chat.
+3. `journalctl -u watchlist2streaming` shows "YouTube: N free films found" after the scan.
+
+The weekly scan uses roughly 2 quota units per 50 videos of a channel, far below the free daily quota.
+The channel list is in `watchlist2streaming/youtube_channels.json`.
 
 ## Access from outside your home
 

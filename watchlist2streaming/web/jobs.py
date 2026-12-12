@@ -39,6 +39,7 @@ class JobRunner:
         max_workers: int = 3,
         refresh_hour: int | None = 4,
         ratings: RatingCache | None = None,
+        youtube=None,
     ) -> None:
         self.store = store
         self.cache = cache
@@ -48,6 +49,7 @@ class JobRunner:
         self.max_workers = max_workers
         self.refresh_hour = refresh_hour
         self.ratings = ratings  # None: no Letterboxd ratings
+        self.youtube = youtube  # YouTubeSource, or None: no free films from YouTube
         self._queue: queue.Queue[tuple[str, bool, bool]] = queue.Queue()
         self._status: dict[str, dict] = {}
         self._lock = threading.Lock()
@@ -85,6 +87,20 @@ class JobRunner:
         threading.Thread(target=self._worker, name="w2s-worker", daemon=True).start()
         if self.refresh_hour is not None:
             threading.Thread(target=self._scheduler, name="w2s-scheduler", daemon=True).start()
+        if self.youtube is not None and self.youtube.due():  # never scanned (or long ago)
+            threading.Thread(target=self.scan_youtube, name="w2s-youtube", daemon=True).start()
+
+    def scan_youtube(self, *, refresh: bool = True) -> None:
+        """Read the YouTube channels again (weekly), then add the films to every profile."""
+        try:
+            count = self.youtube.scan()
+            log.info("YouTube: %d free films found", count)
+        except Exception as exc:  # keep going without YouTube
+            log.warning("YouTube scan failed: %s", exc)
+            return
+        if refresh:
+            for profile in self.store.all():
+                self.enqueue(profile.id)  # cached lookups: quick
 
     def _worker(self) -> None:
         while True:
@@ -105,6 +121,8 @@ class JobRunner:
             today = now.date().isoformat()
             if now.hour == self.refresh_hour and self._last_nightly != today:
                 self._last_nightly = today
+                if self.youtube is not None and self.youtube.due():
+                    self.scan_youtube(refresh=False)  # the refresh below adds the films
                 for profile in self.store.all():
                     self.enqueue(profile.id, sync=True)
             time.sleep(60)
@@ -156,6 +174,8 @@ class JobRunner:
         if not self.store.exists(profile_id):  # deleted while it was being looked up
             self.forget(profile_id)
             return
+        if self.youtube is not None:
+            results = self.youtube.apply(entries, results)
         profile.save_results(used, getattr(backend, "language", ""), results)
 
         if self.ratings is not None and wants_ratings(settings):

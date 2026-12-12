@@ -12,6 +12,7 @@ dev = ["pytest>=8"]
 packages = ["watchlist2streaming", "watchlist2streaming.backends", "watchlist2streaming.web"]
 
 [tool.setuptools.package-data]
+"watchlist2streaming" = ["locales/*.json", "youtube_channels.json"]
 "watchlist2streaming.web" = ["static/*"]
 
 [tool.pytest.ini_options]

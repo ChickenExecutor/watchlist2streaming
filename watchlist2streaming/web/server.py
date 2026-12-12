@@ -30,6 +30,7 @@ from ..cache import AvailabilityCache
 from ..i18n import LANGUAGES, RTL_LANGUAGES, STRINGS
 from ..watchlist import WatchlistError
 from ..ratings import RatingCache, film_url
+from ..youtube import YouTubeSource, channels_from_env
 from .jobs import JobRunner, needs_refresh, wants_ratings
 from .nights import NightError, NightStore
 from ..grouping import group_provider
@@ -760,6 +761,12 @@ def main(argv: list[str] | None = None) -> None:
     password = os.environ.get("W2S_PASSWORD", "")
     tmdb_key = os.environ.get("TMDB_API_KEY", "").strip()
     log.info("TMDB data source: %s", "on" if tmdb_key else "off (set TMDB_API_KEY in w2s.env to turn it on)")
+    youtube_key = os.environ.get("YOUTUBE_API_KEY", "").strip()
+    channels = os.environ.get("W2S_YOUTUBE_CHANNELS", "").strip()
+    youtube = YouTubeSource(
+        Path(args.data_dir) / "youtube.json", youtube_key, channels_from_env(channels) if channels else None
+    ) if youtube_key else None
+    log.info("Free films on YouTube: %s", "on" if youtube else "off (set YOUTUBE_API_KEY to turn it on)")
     data_dir = Path(args.data_dir)
     store = ProfileStore(data_dir)
     jobs = JobRunner(
@@ -770,6 +777,7 @@ def main(argv: list[str] | None = None) -> None:
         max_workers=max(1, args.workers),
         refresh_hour=None if args.refresh_hour < 0 else args.refresh_hour,
         ratings=RatingCache(data_dir / "ratings.json"),
+        youtube=youtube,
     )
     app = App(data_dir, password=password, tmdb_key=tmdb_key, jobs=jobs)
     jobs.start()
