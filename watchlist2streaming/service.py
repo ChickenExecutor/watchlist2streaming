@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import replace
 from typing import Callable
 
 from .backends.base import Backend
@@ -42,15 +43,8 @@ def _localized(backend: Backend, base: Availability) -> Availability:
     if not base.found:
         return base
     local = backend.localize(base.ref)
-    return Availability(
-        found=True,
-        title=local.get("title") or base.title,
-        year=base.year,
-        poster=local.get("poster") or base.poster,
-        link=base.link,
-        offers=base.offers,
-        ref=base.ref,
-    )
+    # everything else (offers, runtime, ...) doesn't depend on the language
+    return replace(base, title=local.get("title") or base.title, poster=local.get("poster") or base.poster)
 
 
 def lookup_all(

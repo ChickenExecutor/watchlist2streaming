@@ -115,7 +115,7 @@ class LanguageBackend:
         if title == "Nothing":
             return Availability.not_found()
         return Availability(found=True, title=f"{title} [{self.language}]", year=year,
-                            offers=[Offer("Netflix", "flatrate")], ref=title.lower())
+                            offers=[Offer("Netflix", "flatrate")], ref=title.lower(), runtime=117)
 
     def localize(self, ref):
         self.localized.append(ref)
@@ -135,6 +135,7 @@ def test_language_change_fetches_only_titles(tmp_path):
     assert french.lookups == [] and french.localized == ["heat"]
     heat = results[entries[0].key]
     assert heat.title == "Heat [fr]" and heat.offers == [Offer("Netflix", "flatrate")] and heat.ref == "heat"
+    assert heat.runtime == 117  # kept: the YouTube length check needs it
     assert not results[entries[1].key].found
     # the copied offers keep the time they were really checked, so they still expire on time
     stamps = {k: t for k, _, t in cache.fresh_items()}
