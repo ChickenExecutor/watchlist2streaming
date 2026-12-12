@@ -3,8 +3,8 @@
 Someone (the host) starts a movie night and gets a short code; others join with
 it from their own profile. Until the host presses Start the night is a lobby:
 the host chooses, for every participant, which of their lists and which of their
-streaming services count, and whether free films (free or with ads) and films to
-rent or buy are included. By default it is everyone's watchlist and other
+streaming services count, and whether free films (free or with ads), films on
+YouTube and films to rent or buy are included. By default it is everyone's watchlist and other
 Letterboxd lists, their subscriptions, and free films. Start fixes the deck (it
 is written to ``nights/<code>.json``); nobody can join after that. A film is a
 match when every participant said yes.
@@ -36,6 +36,7 @@ CODE_LENGTH = 4
 MAX_PARTICIPANTS = 12
 FREE_TYPES = {"free", "ads"}
 PAID_TYPES = {"rent", "buy"}
+YOUTUBE = "YouTube"  # free films found on YouTube (see youtube.py)
 SOURCE_KINDS = ("watchlist", "letterboxd", "import")  # lists used unless the host changes it
 
 
@@ -57,6 +58,7 @@ class NightStore:
         wants_ratings: Callable[[object], bool] = lambda settings: False,
         clock: Callable[[], float] = time.time,
         on_lists_changed: Callable[[str], None] = lambda profile_id: None,
+        youtube_on: Callable[[], bool] = lambda: False,
     ) -> None:
         self.path = Path(path)
         self.store = store
@@ -64,6 +66,7 @@ class NightStore:
         self.wants_ratings = wants_ratings
         self.clock = clock
         self.on_lists_changed = on_lists_changed
+        self.youtube_on = youtube_on  # whether the YouTube switch is offered
         self._lock = threading.Lock()
         self._deck_cache: dict[str, tuple[tuple, list[str], dict[str, dict]]] = {}  # lobby previews
         self._frozen: dict[str, tuple[list[str], dict[str, dict]]] = {}  # started nights
@@ -131,6 +134,7 @@ class NightStore:
         options = night.setdefault("options", {})
         options.setdefault("free", True)
         options.setdefault("rent_buy", False)
+        options.setdefault("youtube", True)
         options.setdefault("people", {})
         return options
 
@@ -160,7 +164,7 @@ class NightStore:
                 "participants": [profile_id],
                 "answers": {profile_id: []},
                 "started": None,
-                "options": {"free": True, "rent_buy": False, "people": {}},
+                "options": {"free": True, "rent_buy": False, "youtube": True, "people": {}},
             }
             self._save()
         return self.view(code, profile_id)
@@ -200,14 +204,14 @@ class NightStore:
     def set_options(self, code: str, profile_id: str, changes: dict) -> dict:
         """The host changes what goes into the deck (only in the lobby).
 
-        ``changes`` may hold ``free`` and ``rent_buy`` (bool), and ``person``
+        ``changes`` may hold ``free``, ``youtube`` and ``rent_buy`` (bool), and ``person``
         (a participant's profile id) with ``lists`` (list ids) and/or
         ``services`` (names from that participant's subscriptions).
         """
         with self._lock:
             night = self._host_lobby(code, profile_id)
             options = self._options(night)
-            for flag in ("free", "rent_buy"):
+            for flag in ("free", "youtube", "rent_buy"):
                 if flag in changes:
                     options[flag] = bool(changes[flag])
             person = changes.get("person")
@@ -368,7 +372,7 @@ class NightStore:
         profiles = self._profiles(night)
         options = self._options(night)
         choices = {p.id: self._choice(night, p) for p in profiles}
-        stamp = (json.dumps([options["free"], options["rent_buy"], choices], sort_keys=True),) + tuple(
+        stamp = (json.dumps([options["free"], options["youtube"], options["rent_buy"], choices], sort_keys=True),) + tuple(
             (p.id, _mtime(p.results_path), _mtime(p.watchlist_path), _mtime(p.settings_path), _mtime(p.lists_path))
             for p in profiles
         )
@@ -383,6 +387,8 @@ class NightStore:
 
         def counts(offer: dict) -> bool:
             kind = offer.get("type")
+            if offer.get("provider") == YOUTUBE:  # its own switch: links may be unofficial uploads
+                return options["youtube"]
             if kind == "flatrate":
                 return any_service or subscribed(offer.get("provider", ""), services)
             return (kind in FREE_TYPES and options["free"]) or (kind in PAID_TYPES and options["rent_buy"])
@@ -438,7 +444,9 @@ class NightStore:
                 "lists": [{**m, "on": m["id"] in lists} for m in profile.lists()],
                 "services": [{"name": n, "on": n in services} for n in profile.settings().subscriptions],
             })
-        return {"free": options["free"], "rent_buy": options["rent_buy"], "any_service": any_service, "people": people}
+        return {"free": options["free"], "youtube": options["youtube"], "youtube_on": self.youtube_on(),
+                "rent_buy": options["rent_buy"],
+                "any_service": any_service, "people": people}
 
     def _votes(self, night: dict) -> dict[str, list[str]]:
         """Film key -> participants (ids) who said yes."""

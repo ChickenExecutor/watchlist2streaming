@@ -1251,6 +1251,7 @@ function nightLobby() {
     lobby.people.map(person),
     lobby.any_service ? h("p", { class: "note" }, t("night_opt_any_service")) : null,
     flag("free", t("night_opt_free")),
+    lobby.youtube_on ? flag("youtube", "⚠️ " + t("night_opt_youtube")) : null,
     flag("rent_buy", t("night_opt_rent_buy")),
     h("p", { class: "lobby-count" }, t("night_deck_count", { count: v.total })),
     host ? h("button", { class: "primary", disabled: !v.total, onclick: nightStart }, t("night_begin")) : null);

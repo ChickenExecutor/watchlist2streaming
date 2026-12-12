@@ -324,6 +324,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_nothing_found": "Nothing found by searching yet.",
         "yt_blocked_title": "Blocked channels",
         "yt_unblock": "Unblock",
+        "night_opt_youtube": "Free films on YouTube (may be unofficial uploads)",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -624,6 +625,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_nothing_found": "Durch die Suche noch nichts gefunden.",
         "yt_blocked_title": "Gesperrte Kanäle",
         "yt_unblock": "Entsperren",
+        "night_opt_youtube": "Kostenlose Filme auf YouTube (können inoffizielle Uploads sein)",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

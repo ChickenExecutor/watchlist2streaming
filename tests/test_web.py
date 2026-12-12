@@ -465,12 +465,13 @@ def test_movie_night(tmp_path, monkeypatch):
 
 
 class MixedBackend(FakeBackend):
-    """Se7en on Netflix, Heat on MUBI, Gone Girl free with ads, The Lighthouse to rent."""
+    """Se7en on Netflix, Heat on MUBI, Gone Girl free with ads, Black Swan on YouTube, The Lighthouse to rent."""
 
     OFFERS = {
         "Se7en": Offer("Netflix", "flatrate"),
         "Heat": Offer("MUBI", "flatrate"),
         "Gone Girl": Offer("Pluto TV", "ads"),
+        "Black Swan": Offer("YouTube", "ads", url="https://www.youtube.com/watch?v=bs"),
         "The Lighthouse": Offer("Apple TV", "rent", 3.99),
     }
 
@@ -500,9 +501,10 @@ def test_movie_night_lobby_options(tmp_path):
         code = anna.post(a_url + "/night", json={}).json()["code"]
         view = ben.post(b_url + "/night", json={"code": code}).json()
         # default: everyone's subscriptions plus free films, source lists only
-        assert view["total"] == 3  # Se7en (Netflix), Heat (Ben's MUBI), Gone Girl (free with ads)
+        assert view["total"] == 4  # Se7en (Netflix), Heat (Ben's MUBI), Gone Girl (free with ads), Black Swan (YouTube)
         lobby = view["lobby"]
-        assert lobby == {**lobby, "free": True, "rent_buy": False, "any_service": False}
+        assert lobby == {**lobby, "free": True, "youtube": True, "rent_buy": False, "any_service": False}
+        assert lobby["youtube_on"] is False  # YouTube is off on this server: no switch shown
         ben_lobby = lobby["people"][1]
         assert ben_lobby["id"] == "ben"
         assert [(m["kind"], m["on"]) for m in ben_lobby["lists"]] == [("watchlist", True), ("swipe", False)]
@@ -510,7 +512,8 @@ def test_movie_night_lobby_options(tmp_path):
 
         opts = a_url + f"/night/{code}/options"
         assert ben.post(b_url + f"/night/{code}/options", json={"free": False}).status_code == 400  # host only
-        assert anna.post(opts, json={"free": False}).json()["total"] == 2
+        assert anna.post(opts, json={"free": False}).json()["total"] == 3  # YouTube has its own switch
+        assert anna.post(opts, json={"youtube": False}).json()["total"] == 2
         assert anna.post(opts, json={"rent_buy": True}).json()["total"] == 3  # The Lighthouse to rent
         view = anna.post(opts, json={"person": "ben", "services": ["Disney Plus", "Nonsense"]}).json()
         assert view["total"] == 2  # Heat is only on MUBI now

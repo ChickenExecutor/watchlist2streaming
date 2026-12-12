@@ -132,6 +132,7 @@ class App:
         self.nights = NightStore(
             self.data_dir / "nights.json", self.store, ratings=self.jobs.ratings, wants_ratings=wants_ratings,
             on_lists_changed=self.refresh_if_needed,
+            youtube_on=lambda: self.jobs.youtube is not None and self.jobs.youtube.enabled,
         )
 
     def refresh_if_needed(self, profile_id: str) -> None:
