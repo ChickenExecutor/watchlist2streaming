@@ -333,6 +333,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_hidden_title": "Videos marked as fake",
         "yt_show_again": "Show again",
         "yt_by": "by {name}",
+        "yt_waiting_title": "Waiting to be searched ({count})",
+        "yt_waiting_note": "Up to {budget} films are searched per day, in this order: about {days} more day(s).",
+        "yt_never_searched": "not searched yet",
+        "yt_searched_on": "not found on {date}",
+        "yt_waiting_more": "… and {count} more",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -642,6 +647,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_hidden_title": "Als Fake gemeldete Videos",
         "yt_show_again": "Wieder zeigen",
         "yt_by": "von {name}",
+        "yt_waiting_title": "Warten auf die Suche ({count})",
+        "yt_waiting_note": "Pro Tag werden bis zu {budget} Filme gesucht, in dieser Reihenfolge: noch etwa {days} Tag(e).",
+        "yt_never_searched": "noch nicht gesucht",
+        "yt_searched_on": "am {date} nicht gefunden",
+        "yt_waiting_more": "… und {count} weitere",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

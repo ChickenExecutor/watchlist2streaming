@@ -260,5 +260,10 @@
 "yt_hidden_title": "Відео, позначені як фейк",
 "yt_show_again": "Показати знову",
 "yt_by": "від {name}",
+"yt_waiting_title": "Очікують пошуку ({count})",
+"yt_waiting_note": "Щодня шукається до {budget} фільмів у такому порядку: ще приблизно {days} дн.",
+"yt_never_searched": "ще не шукали",
+"yt_searched_on": "не знайдено {date}",
+"yt_waiting_more": "… і ще {count}",
 "date_format": "%d.%m.%Y %H:%M"
 }

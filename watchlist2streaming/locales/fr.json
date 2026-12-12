@@ -260,5 +260,10 @@
 "yt_hidden_title": "Vidéos signalées comme fausses",
 "yt_show_again": "Réafficher",
 "yt_by": "par {name}",
+"yt_waiting_title": "En attente de recherche ({count})",
+"yt_waiting_note": "Jusqu'à {budget} films sont recherchés par jour, dans cet ordre : encore environ {days} jour(s).",
+"yt_never_searched": "pas encore recherché",
+"yt_searched_on": "introuvable le {date}",
+"yt_waiting_more": "… et {count} de plus",
 "date_format": "%d/%m/%Y %H:%M"
 }

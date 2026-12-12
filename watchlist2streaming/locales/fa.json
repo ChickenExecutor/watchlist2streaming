@@ -260,5 +260,10 @@
 "yt_hidden_title": "ویدیوهای علامت‌خورده به‌عنوان جعلی",
 "yt_show_again": "نمایش دوباره",
 "yt_by": "توسط {name}",
+"yt_waiting_title": "در انتظار جستجو ({count})",
+"yt_waiting_note": "روزانه تا {budget} فیلم به این ترتیب جستجو می‌شود: حدود {days} روز دیگر.",
+"yt_never_searched": "هنوز جستجو نشده",
+"yt_searched_on": "در {date} پیدا نشد",
+"yt_waiting_more": "… و {count} مورد دیگر",
 "date_format": "%Y-%m-%d %H:%M"
 }

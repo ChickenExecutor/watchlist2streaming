@@ -75,6 +75,9 @@ them with a *YouTube* offer under *Free with ads*:
 A video only counts when it is about as long as the film's runtime on TMDB/JustWatch
 (±10 minutes, or ±12 % for long films), so trailers, cut versions and hour-long loops are left out.
 
+Admins see under **Settings → Free films on YouTube → Waiting to be searched** which films the
+search hasn't reached yet because of the daily limit, in the order it will search them.
+
 **Search finds can be unofficial (pirated or fake) uploads.** The app marks every YouTube link with
 ⚠️ and says so below the films. Under **Settings → Free films on YouTube** an admin sees what the
 search found, by channel, and can block a channel whose videos are fake or not the film.

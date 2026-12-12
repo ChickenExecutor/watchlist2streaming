@@ -260,5 +260,10 @@
 "yt_hidden_title": "Video segnalati come falsi",
 "yt_show_again": "Mostra di nuovo",
 "yt_by": "da {name}",
+"yt_waiting_title": "In attesa di ricerca ({count})",
+"yt_waiting_note": "Si cercano fino a {budget} film al giorno, in quest'ordine: ancora circa {days} giorno/i.",
+"yt_never_searched": "non ancora cercato",
+"yt_searched_on": "non trovato il {date}",
+"yt_waiting_more": "… e altri {count}",
 "date_format": "%d/%m/%Y %H:%M"
 }

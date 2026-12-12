@@ -131,22 +131,8 @@ class JobRunner:
             return 0
         candidates: dict[str, tuple[str, str, int | None, list]] = {}
         owners: dict[str, set[str]] = {}
-        for profile in self.store.all():
-            settings = profile.settings()
-            stored = profile.results().get("films") or {}
-            subscriptions = set(settings.subscriptions)
-            missing = []
-            for entry in profile.entries():
-                availability = stored.get(entry.key)
-                if not availability or not availability.get("found"):
-                    continue
-                offers = availability.get("offers") or []
-                if any(o.get("type") in ("free", "ads") for o in offers):
-                    continue  # free already (also on YouTube)
-                if any(o.get("type") == "flatrate" and subscribed(o.get("provider", ""), subscriptions)
-                       for o in offers):
-                    continue
-                missing.append(entry)
+        for profile, settings, stored, missing in self._films_nobody_can_watch():
+            for entry in missing:
                 owners.setdefault(entry.key, set()).add(profile.id)
             if not missing:
                 continue
@@ -166,6 +152,44 @@ class JobRunner:
         for profile_id in {pid for key in found for pid in owners.get(key, ())}:
             self.enqueue(profile_id)  # cached lookups: quick
         return len(found)
+
+    def _films_nobody_can_watch(self):
+        """Per profile: (profile, settings, stored results, entries it can't watch with its subscriptions or for free)."""
+        out = []
+        for profile in self.store.all():
+            settings = profile.settings()
+            stored = profile.results().get("films") or {}
+            subscriptions = set(settings.subscriptions)
+            missing = []
+            for entry in profile.entries():
+                availability = stored.get(entry.key)
+                if not availability or not availability.get("found"):
+                    continue
+                offers = availability.get("offers") or []
+                if any(o.get("type") in ("free", "ads") for o in offers):
+                    continue  # free already (also on YouTube)
+                if any(o.get("type") == "flatrate" and subscribed(o.get("provider", ""), subscriptions)
+                       for o in offers):
+                    continue
+                missing.append(entry)
+            out.append((profile, settings, stored, missing))
+        return out
+
+    def youtube_waiting(self) -> list[dict]:
+        """Films the YouTube search still has to look for, in the order it will (no API calls)."""
+        youtube = self.youtube
+        if youtube is None:
+            return []
+        films: dict[str, dict] = {}
+        for profile, _settings, stored, missing in self._films_nobody_can_watch():
+            for entry in missing:
+                if not youtube.wants_search(entry.key):
+                    continue
+                film = films.setdefault(entry.key, {
+                    "key": entry.key, "title": stored[entry.key].get("title") or entry.name, "year": entry.year,
+                    "searched": youtube.last_searched(entry.key), "profiles": []})
+                film["profiles"].append(profile.name)
+        return sorted(films.values(), key=lambda f: (f["searched"] or "", f["title"].lower()))
 
     def scan_youtube(self, *, refresh: bool = True) -> None:
         """Read the YouTube channels again (weekly), then add the films to every profile."""

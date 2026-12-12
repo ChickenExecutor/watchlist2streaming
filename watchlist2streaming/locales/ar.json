@@ -260,5 +260,10 @@
 "yt_hidden_title": "فيديوهات مُعلَّمة كمزيفة",
 "yt_show_again": "إظهار مجددًا",
 "yt_by": "بواسطة {name}",
+"yt_waiting_title": "بانتظار البحث ({count})",
+"yt_waiting_note": "يتم البحث عن ما يصل إلى {budget} فيلمًا يوميًا بهذا الترتيب: نحو {days} يوم إضافي.",
+"yt_never_searched": "لم يُبحث عنه بعد",
+"yt_searched_on": "لم يُعثر عليه في {date}",
+"yt_waiting_more": "… و{count} أخرى",
 "date_format": "%Y-%m-%d %H:%M"
 }

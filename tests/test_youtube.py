@@ -392,6 +392,11 @@ def test_refresh_jobs_search_films_nobody_can_watch(tmp_path):
     jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), lambda *a, language="en", **k: Backend(language),
                      refresh_hour=None, youtube=source)
     jobs.run(anna.id)
+    waiting = jobs.youtube_waiting()
+    keys = [f["key"] for f in waiting]
+    assert "gone girl|2014" in keys and "se7en|1995" not in keys and "the lighthouse|2019" not in keys
+    assert {"key": "gone girl|2014", "title": "Gone Girl", "year": 2014, "searched": None,
+            "profiles": ["Anna"]} in waiting
     assert jobs.search_youtube() == 1
     keys = {c[0] for c in searched}
     assert "gone girl|2014" in keys  # rent only: searched
@@ -476,6 +481,7 @@ def test_admins_see_search_finds_and_block_channels(tmp_path):
 
         assert ben.get(base + "/api/profiles/ben/admin/YouTube").status_code == 403
         status = anna.get(a_url).json()
+        assert status["waiting"] == []  # Anna has no films yet
         assert status["enabled"] and status["found_channels"][0]["channel_id"] == STUDIOCANAL
         assert status["found_channels"][0]["films"][0]["url"] == "https://www.youtube.com/watch?v=s1"
         assert status["last_search"]["searched"] == 1 and status["last_search"]["waiting"] == 0

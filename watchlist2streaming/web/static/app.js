@@ -1526,6 +1526,7 @@ function youtubeAdmin(p) {
               onclick: () => confirm(t("yt_block_confirm", { name: x.name })) && run("/block", x.channel_id),
             }, t("yt_block"))))))
         : h("p", { class: "note" }, t("yt_nothing_found")),
+      waitingList(s),
       s.blocked.length ? h("label", { class: "title" }, t("yt_blocked_title")) : "",
       h("div", {}, s.blocked.map((x) => h("div", { class: "list-row" },
         h("span", {}, x.name + (x.by ? " · " + t("yt_by", { name: x.by }) : "")),
@@ -1538,6 +1539,23 @@ function youtubeAdmin(p) {
   };
   api("GET", base).then(draw).catch(() => {});
   return box;
+}
+
+/** Films the YouTube search hasn't looked for yet (only so many searches a day). */
+function waitingList(s) {
+  const waiting = s.waiting || [];
+  if (!waiting.length) return "";
+  const shown = waiting.slice(0, 300);
+  return h("details", { class: "yt-suggestion" },
+    h("summary", {}, t("yt_waiting_title", { count: waiting.length })),
+    h("p", { class: "note" }, t("yt_waiting_note", { budget: s.budget,
+      // today's searches left first, then a full day's worth each day
+      days: 1 + Math.max(0, Math.ceil((waiting.length - s.searches_left) / s.budget)) })),
+    h("ol", {}, shown.map((f) => h("li", {},
+      f.title + (f.year ? ` (${f.year})` : ""),
+      h("small", {}, " · " + (f.searched ? t("yt_searched_on", { date: formatDate(f.searched) }) : t("yt_never_searched")) +
+        " · " + f.profiles.join(", "))))),
+    waiting.length > shown.length ? h("p", { class: "note" }, t("yt_waiting_more", { count: waiting.length - shown.length })) : "");
 }
 
 function deleteProfileForm(p, close) {

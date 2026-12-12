@@ -551,6 +551,10 @@ class YouTubeSource:
         except (KeyError, TypeError, ValueError):
             return True
 
+    def last_searched(self, key: str) -> str | None:
+        """When the film was last searched for (and not found), or None if never."""
+        return (self._state.get("films", {}).get(key) or {}).get("checked")
+
     def search(self, candidates: Iterable[tuple]) -> list[str]:
         """Search films (key, name, year, titles[, runtime]) not yet found; returns the keys found.
 

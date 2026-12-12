@@ -617,13 +617,17 @@ class Handler(BaseHTTPRequestHandler):
         youtube = jobs.youtube
         if youtube is None:
             return self._json({"enabled": False}) if method == "GET" else self._error(400, "YouTube is off.")
+
+        def status() -> dict:  # with the films still to search (the daily limit)
+            return {**youtube.status(), "waiting": jobs.youtube_waiting()}
+
         if method == "GET" and action == "":
-            return self._json(youtube.status())
+            return self._json(status())
         if method == "POST" and action == "/search":
             if youtube.searches_left() <= 0:
                 return self._error(400, "No searches left today.")
             threading.Thread(target=jobs.search_youtube, name="w2s-youtube-search", daemon=True).start()
-            return self._json({**youtube.status(), "searching": True})
+            return self._json({**status(), "searching": True})
         if method != "POST" or action not in ("/block", "/unblock", "/untrust", "/unhide"):
             return self._error(404, "Not found")
         body = self._json_body()
@@ -638,7 +642,7 @@ class Handler(BaseHTTPRequestHandler):
             for profile in self.app.store.all():
                 jobs.enqueue(profile.id)  # cached lookups: quick
         log.info("YouTube channel %s: %s", channel_id, action[1:])
-        return self._json(youtube.status())
+        return self._json(status())
 
     def _report_fake(self, profile) -> None:
         """Anyone can mark a YouTube film as fake: its uploader is blocked (admins can undo that)."""

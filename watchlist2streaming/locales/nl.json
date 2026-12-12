@@ -260,5 +260,10 @@
 "yt_hidden_title": "Als nep gemarkeerde video's",
 "yt_show_again": "Weer tonen",
 "yt_by": "door {name}",
+"yt_waiting_title": "Wachten op zoeken ({count})",
+"yt_waiting_note": "Per dag worden tot {budget} films gezocht, in deze volgorde: nog ongeveer {days} dag(en).",
+"yt_never_searched": "nog niet gezocht",
+"yt_searched_on": "niet gevonden op {date}",
+"yt_waiting_more": "… en nog {count}",
 "date_format": "%d-%m-%Y %H:%M"
 }
