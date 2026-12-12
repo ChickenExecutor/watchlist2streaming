@@ -1,16 +1,25 @@
 """Full films that official channels put on YouTube for free.
 
-Some rights holders publish whole films on their own YouTube channels (in
-Germany e.g. Netzkino), and YouTube itself shows films for free with ads, collected
-in playlists. Once a week the channels' uploads and the playlists in
-``youtube_channels.json`` (or ``W2S_YOUTUBE_CHANNELS``) are read with the
-YouTube Data API (needs ``YOUTUBE_API_KEY``) into ``youtube.json``: only public
-videos of at least 45 minutes that are not blocked in the country.
+Rights holders publish whole films on their own YouTube channels, in Germany
+e.g. Netzkino or STUDIOCANAL. Two ways to find them, both with the YouTube Data
+API (needs ``YOUTUBE_API_KEY``):
 
-A film counts as on YouTube when a video title starts with the film's title
-(original, translated, or in the country's language) followed by a separator
-such as "(", "|" or " - ", and any year in the video title fits the film's year.
-Matches are added as a free-with-ads offer from "YouTube".
+* Scan: once a week all uploads of the trusted channels (and playlists) are read
+  into ``youtube.json``: the sources in ``youtube_channels.json`` (or
+  ``W2S_YOUTUBE_CHANNELS``) plus the channels an admin trusted.
+* Search: films no profile can watch with its subscriptions or for free are
+  searched for by title (German and English in one query), up to ``budget``
+  searches a day (a search costs 100 of the 10,000 daily quota units). A film
+  that is not found is searched again after three weeks. A film found on a
+  channel that is not trusted yet becomes a suggestion: an admin can trust the
+  channel (then it is scanned weekly) or ignore it. Unofficial uploads are never
+  shown on their own. Kept in ``youtube_state.json``.
+
+Only public videos of at least 45 minutes that play in the country count. A film
+matches when a video title starts with the film's title (original, translated, or
+in the country's language) followed by a separator such as "(", "|" or " - ", and
+any year in the video title fits the film's year. Matches are added as a
+free-with-ads offer from "YouTube".
 """
 
 from __future__ import annotations
@@ -37,6 +46,8 @@ OFFER_TYPE = "ads"
 MIN_MINUTES = 45
 SCAN_EVERY = timedelta(days=7)
 MAX_VIDEOS_PER_CHANNEL = 20000
+SEARCH_BUDGET = 90  # searches a day
+NOT_FOUND_AGAIN = timedelta(days=21)
 CHANNELS_FILE = Path(__file__).with_name("youtube_channels.json")
 
 # where a film title can end inside a video title
@@ -57,12 +68,14 @@ def default_channels() -> list[dict]:
 
 
 _PLAYLIST_RE = re.compile(r"^(?:PL|UU|OL|FL|LL|RD)[A-Za-z0-9_-]{10,}$")
+_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 _LIST_PARAM_RE = re.compile(r"[?&]list=([A-Za-z0-9_-]+)")
 _HANDLE_URL_RE = re.compile(r"youtube\.com/@([A-Za-z0-9._-]+)")
+_CHANNEL_URL_RE = re.compile(r"youtube\.com/channel/(UC[A-Za-z0-9_-]{22})")
 
 
 def parse_source(text: str) -> dict | None:
-    """A channel handle, a playlist id, or a YouTube link to either -> source entry."""
+    """A channel handle or id, a playlist id, or a YouTube link to one -> source entry."""
     text = text.strip()
     if not text:
         return None
@@ -72,6 +85,11 @@ def parse_source(text: str) -> dict | None:
     m = _HANDLE_URL_RE.search(text)
     if m:
         return {"handle": m.group(1)}
+    m = _CHANNEL_URL_RE.search(text)
+    if m:
+        return {"channel_id": m.group(1)}
+    if _CHANNEL_ID_RE.match(text):
+        return {"channel_id": text}
     if _PLAYLIST_RE.match(text):
         return {"playlist": text}
     return {"handle": text.lstrip("@")}
@@ -83,7 +101,7 @@ def channels_from_env(value: str) -> list[dict]:
 
 
 def source_id(source: dict) -> str:
-    return source.get("playlist") or source.get("handle") or ""
+    return source.get("playlist") or source.get("channel_id") or source.get("handle") or ""
 
 
 def normalize(text: str) -> str:
@@ -118,7 +136,7 @@ def available_in(details: dict, country: str) -> bool:
     return country not in restriction.get("blocked", [])
 
 
-# ---------------------------------------------------------------- scanning
+# ---------------------------------------------------------------- the API
 def _get(session: requests.Session, endpoint: str, **params) -> dict:
     try:
         response = session.get(f"{API}/{endpoint}", params=params, timeout=20)
@@ -133,6 +151,33 @@ def _get(session: requests.Session, endpoint: str, **params) -> dict:
     return response.json()
 
 
+def _films(
+    session: requests.Session, api_key: str, ids: list[str], country: str, min_minutes: float = MIN_MINUTES
+) -> list[dict]:
+    """Details of these videos, keeping public full-length ones that play in the country."""
+    films = []
+    for start in range(0, len(ids), 50):
+        batch = _get(
+            session, "videos", part="snippet,contentDetails,status", id=",".join(ids[start:start + 50]),
+            maxResults=50, key=api_key,
+        )
+        for item in batch.get("items") or []:
+            minutes = parse_duration((item.get("contentDetails") or {}).get("duration", ""))
+            if minutes < min_minutes or (item.get("status") or {}).get("privacyStatus") != "public":
+                continue
+            if not available_in(item, country):
+                continue
+            snippet = item.get("snippet") or {}
+            films.append({
+                "id": item["id"],
+                "title": snippet.get("title", ""),
+                "channel": snippet.get("channelTitle", ""),
+                "channel_id": snippet.get("channelId", ""),
+                "minutes": round(minutes),
+            })
+    return films
+
+
 def scan(
     api_key: str,
     channels: Iterable[dict],
@@ -140,8 +185,12 @@ def scan(
     country: str = "DE",
     session: requests.Session | None = None,
     min_minutes: float = MIN_MINUTES,
+    found_channels: dict | None = None,
 ) -> list[dict]:
-    """Full-length videos of the channels: [{"id", "title", "channel", "minutes"}]."""
+    """Full-length videos of the channels and playlists: [{"id", "title", "channel", "channel_id", "minutes"}].
+
+    ``found_channels`` is filled with source id -> {"channel_id", "name"}.
+    """
     session = session or requests.Session()
     videos: list[dict] = []
     for source in channels:
@@ -154,19 +203,27 @@ def scan(
                 continue
             snippet = items[0].get("snippet") or {}
             name = source.get("name") or snippet.get("channelTitle") or snippet.get("title") or "YouTube"
+            channel_id = snippet.get("channelId", "")
             label = f"playlist {snippet.get('title') or playlist}"
         else:
-            handle = str(source.get("handle", "")).lstrip("@")
-            if not handle:
-                continue
-            found = _get(session, "channels", part="contentDetails,snippet", forHandle="@" + handle, key=api_key)
+            if source.get("channel_id"):
+                found = _get(session, "channels", part="contentDetails,snippet", id=source["channel_id"], key=api_key)
+                label = source["channel_id"]
+            else:
+                handle = str(source.get("handle", "")).lstrip("@")
+                if not handle:
+                    continue
+                found = _get(session, "channels", part="contentDetails,snippet", forHandle="@" + handle, key=api_key)
+                label = f"@{handle}"
             items = found.get("items") or []
             if not items:
-                log.warning("YouTube channel @%s not found", handle)
+                log.warning("YouTube channel %s not found", label)
                 continue
-            name = source.get("name") or items[0].get("snippet", {}).get("title") or handle
+            name = source.get("name") or items[0].get("snippet", {}).get("title") or label
+            channel_id = items[0].get("id", source.get("channel_id", ""))
             playlist = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
-            label = f"@{handle}"
+        if found_channels is not None:
+            found_channels[source_id(source)] = {"channel_id": channel_id, "name": name}
 
         ids: list[str] = []
         token = None
@@ -180,30 +237,36 @@ def scan(
             if not token:
                 break
         ids = list(dict.fromkeys(ids))
-
-        kept = readable = 0
-        for start in range(0, len(ids), 50):
-            batch = _get(
-                session, "videos", part="snippet,contentDetails,status", id=",".join(ids[start:start + 50]),
-                maxResults=50, key=api_key,
-            )
-            for item in batch.get("items") or []:
-                readable += 1
-                minutes = parse_duration((item.get("contentDetails") or {}).get("duration", ""))
-                if minutes < min_minutes or (item.get("status") or {}).get("privacyStatus") != "public":
-                    continue
-                if not available_in(item, country):
-                    continue
-                videos.append({
-                    "id": item["id"],
-                    "title": (item.get("snippet") or {}).get("title", ""),
-                    "channel": name,
-                    "minutes": round(minutes),
-                })
-                kept += 1
-        log.info("YouTube %s: %d videos (%d with details), %d full-length films available here",
-                 label, len(ids), readable, kept)
+        films = _films(session, api_key, ids, country, min_minutes)
+        for film in films:
+            film["channel"] = name
+        videos += films
+        log.info("YouTube %s: %d videos, %d full-length films available here", label, len(ids), len(films))
     return videos
+
+
+def search(
+    api_key: str, titles: Iterable[str], *, country: str = "DE", session: requests.Session | None = None
+) -> list[dict]:
+    """Full-length films that a YouTube search for any of the titles finds (costs 100 quota units)."""
+    session = session or requests.Session()
+    query = "|".join(f'"{t}"' for t in titles)
+    found = _get(
+        session, "search", part="snippet", q=query, type="video", videoDuration="long", regionCode=country,
+        relevanceLanguage=country.lower(), maxResults=10, key=api_key,
+    )
+    ids = [i["id"]["videoId"] for i in found.get("items") or [] if (i.get("id") or {}).get("videoId")]
+    return _films(session, api_key, ids, country) if ids else []
+
+
+def quota_day(now: datetime | None = None) -> str:
+    """The YouTube quota resets at midnight Pacific time."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        return (now or datetime.now()).astimezone(ZoneInfo("America/Los_Angeles")).date().isoformat()
+    except Exception:  # no time zone data
+        return ((now or datetime.now()).astimezone() - timedelta(hours=8)).date().isoformat()
 
 
 # ---------------------------------------------------------------- matching
@@ -232,8 +295,18 @@ def video_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
 
 
+def unique_titles(titles: Iterable[str | None]) -> list[str]:
+    seen, out = set(), []
+    for title in titles:
+        key = normalize(title or "")
+        if len(key) >= 2 and key not in seen:
+            seen.add(key)
+            out.append(title.strip())
+    return out
+
+
 class YouTubeSource:
-    """The stored index of free films, its weekly scan, and adding offers to results."""
+    """Free films on YouTube: the weekly scan, the daily search, and adding offers to results."""
 
     def __init__(
         self,
@@ -244,66 +317,278 @@ class YouTubeSource:
         country: str = "DE",
         language: str = "de",
         session: requests.Session | None = None,
+        budget: int = SEARCH_BUDGET,
+        clock=datetime.now,
     ) -> None:
         self.path = Path(path)
+        self.state_path = self.path.with_name(self.path.stem + "_state.json")
         self.language = language  # video titles are mostly in the country's language
         self.api_key = api_key
         self.channels = channels if channels is not None else default_channels()
         self.country = country
         self.session = session
-        self._lock = threading.Lock()
-        self._data = self._load()
+        self.budget = budget
+        self.clock = clock
+        self._lock = threading.RLock()
+        self._data = self._read(self.path)
+        self._state = self._read(self.state_path)
         self._matcher = Matcher(self._data.get("videos") or [])
 
-    def _load(self) -> dict:
+    # ------------------------------------------------------------- storage
+    @staticmethod
+    def _read(path: Path) -> dict:
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
             return data if isinstance(data, dict) else {}
         except (OSError, ValueError):
             return {}
 
+    @staticmethod
+    def _write(path: Path, data: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+
+    def _save_state(self) -> None:
+        self._write(self.state_path, self._state)
+
+    def _section(self, name: str, default):
+        return self._state.setdefault(name, default)
+
+    # ------------------------------------------------------------- sources
     @property
     def enabled(self) -> bool:
-        return bool(self.api_key and self.channels)
+        return bool(self.api_key)
+
+    @property
+    def sources(self) -> list[dict]:
+        """Configured sources plus the channels an admin trusted."""
+        with self._lock:
+            out = list(self.channels)
+            known = {source_id(s) for s in out}
+            for channel in self._state.get("trusted", []):
+                if channel["channel_id"] not in known:
+                    out.append(channel)
+            return out
+
+    def trusted_channel_ids(self) -> set[str]:
+        with self._lock:
+            ids = {c.get("channel_id") for c in (self._data.get("source_channels") or {}).values()}
+            ids |= {s["channel_id"] for s in self.sources if s.get("channel_id")}
+            ids.discard("")
+            ids.discard(None)
+            return ids
 
     def due(self, now: datetime | None = None) -> bool:
-        if not self.enabled:
+        if not self.enabled or not self.sources:
             return False
         try:
             scanned = datetime.fromisoformat(self._data["scanned"])
         except (KeyError, TypeError, ValueError):
             return True
-        if self._data.get("channels") != [source_id(c) for c in self.channels]:
-            return True  # the channel list changed
-        return (now or datetime.now()) - scanned >= SCAN_EVERY
+        if self._data.get("channels") != [source_id(c) for c in self.sources]:
+            return True  # the list of sources changed
+        return (now or self.clock()) - scanned >= SCAN_EVERY
 
     def scan(self) -> int:
-        """Read the channels again; returns the number of films found. Raises YouTubeError."""
-        videos = scan(self.api_key, self.channels, country=self.country, session=self.session)
+        """Read the sources again; returns the number of films found. Raises YouTubeError."""
+        sources = self.sources
+        found_channels: dict = {}
+        videos = scan(self.api_key, sources, country=self.country, session=self.session,
+                      found_channels=found_channels)
         data = {
-            "scanned": datetime.now().isoformat(timespec="seconds"),
-            "channels": [source_id(c) for c in self.channels],
+            "scanned": self.clock().isoformat(timespec="seconds"),
+            "channels": [source_id(c) for c in sources],
+            "source_channels": found_channels,
             "videos": videos,
         }
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(self.path)
+        self._write(self.path, data)
         with self._lock:
             self._data = data
             self._matcher = Matcher(videos)
+        self._check_search_finds()
         return len(videos)
 
+    def _check_search_finds(self) -> None:
+        """Films found by searching: still there? (1 quota unit per 50 films)"""
+        with self._lock:
+            films = self._section("films", {})
+            ids = list({r["video"]["id"] for r in films.values() if r.get("video")})
+        if not ids:
+            return
+        try:
+            still = {v["id"] for v in _films(self.session or requests.Session(), self.api_key, ids, self.country)}
+        except YouTubeError as exc:
+            log.warning("YouTube: could not check films found by searching: %s", exc)
+            return
+        with self._lock:
+            now = self.clock().isoformat(timespec="seconds")
+            for record in films.values():
+                if record.get("video") and record["video"]["id"] not in still:
+                    record["video"] = None
+                    record["checked"] = now
+            self._save_state()
+
+    # ------------------------------------------------------------- searching
+    def searches_left(self) -> int:
+        with self._lock:
+            quota = self._state.get("quota") or {}
+            used = quota.get("used", 0) if quota.get("day") == quota_day(self.clock()) else 0
+            return max(0, self.budget - used)
+
+    def _count_search(self, used_up: bool = False) -> None:
+        day = quota_day(self.clock())
+        quota = self._state.get("quota") or {}
+        if quota.get("day") != day:
+            quota = {"day": day, "used": 0}
+        quota["used"] = self.budget if used_up else quota["used"] + 1
+        self._state["quota"] = quota
+
+    def wants_search(self, key: str) -> bool:
+        record = self._state.get("films", {}).get(key)
+        if record is None:
+            return True
+        if record.get("video"):
+            return False  # found: checked again with the weekly scan
+        try:
+            return self.clock() - datetime.fromisoformat(record["checked"]) >= NOT_FOUND_AGAIN
+        except (KeyError, TypeError, ValueError):
+            return True
+
+    def search(self, candidates: Iterable[tuple[str, str, int | None, list]]) -> list[str]:
+        """Search films (key, name, year, titles) not yet found; returns the keys found on trusted channels.
+
+        Never-searched films first, then the ones searched longest ago; stops when
+        today's searches are used up.
+        """
+        if not self.enabled:
+            return []
+        with self._lock:
+            films = self._section("films", {})
+            todo = [c for c in candidates if self.wants_search(c[0])]
+        todo.sort(key=lambda c: films.get(c[0], {}).get("checked", ""))
+        found = []
+        searched = 0
+        session = self.session or requests.Session()
+        for key, name, year, titles in todo:
+            titles = unique_titles(titles)[:3]
+            if not titles or self.searches_left() <= 0:
+                break
+            try:
+                results = search(self.api_key, titles, country=self.country, session=session)
+            except YouTubeError as exc:
+                with self._lock:
+                    if "quota" in str(exc).lower():
+                        self._count_search(used_up=True)
+                    self._save_state()
+                log.warning("YouTube search stopped: %s", exc)
+                break
+            searched += 1
+            video = Matcher(results).find(titles, year)
+            with self._lock:
+                self._count_search()
+                record = {"checked": self.clock().isoformat(timespec="seconds"), "video": None}
+                if video is not None:
+                    video = {k: v for k, v in video.items() if k != "years"}
+                    if video["channel_id"] in self.trusted_channel_ids():
+                        record["video"] = video
+                        found.append(key)
+                    elif video["channel_id"] not in self._state.get("ignored", []):
+                        suggestions = self._section("suggestions", {})
+                        suggestion = suggestions.setdefault(
+                            video["channel_id"], {"name": video["channel"], "films": {}})
+                        suggestion["films"][key] = {"name": name, "year": year, "video": video}
+                films[key] = record
+                self._save_state()
+        if searched:
+            log.info("YouTube search: %d film(s) searched, %d found on trusted channels, %d searches left today",
+                     searched, len(found), self.searches_left())
+        return found
+
+    # ------------------------------------------------------------- admin choices
+    def trust(self, channel_id: str) -> None:
+        with self._lock:
+            suggestion = self._section("suggestions", {}).pop(channel_id, None)
+            if suggestion is None:
+                raise YouTubeError("No suggestion for this channel.")
+            trusted = self._section("trusted", [])
+            if not any(c["channel_id"] == channel_id for c in trusted):
+                trusted.append({"channel_id": channel_id, "name": suggestion["name"]})
+            films = self._section("films", {})
+            for key, film in suggestion["films"].items():  # shown right away, before the next scan
+                films[key] = {"checked": self.clock().isoformat(timespec="seconds"), "video": film["video"]}
+            ignored = self._section("ignored", [])
+            if channel_id in ignored:
+                ignored.remove(channel_id)
+            self._save_state()
+
+    def ignore(self, channel_id: str) -> None:
+        with self._lock:
+            self._section("suggestions", {}).pop(channel_id, None)
+            ignored = self._section("ignored", [])
+            if channel_id not in ignored:
+                ignored.append(channel_id)
+            self._save_state()
+
+    def untrust(self, channel_id: str) -> None:
+        with self._lock:
+            trusted = self._section("trusted", [])
+            self._state["trusted"] = [c for c in trusted if c["channel_id"] != channel_id]
+            for record in self._section("films", {}).values():
+                if record.get("video") and record["video"].get("channel_id") == channel_id:
+                    record["video"] = None
+            self._save_state()
+
+    def status(self) -> dict:
+        with self._lock:
+            names = self._data.get("source_channels") or {}
+            trusted = {c["channel_id"] for c in self._state.get("trusted", [])}
+            films = self._state.get("films", {})
+            return {
+                "enabled": self.enabled,
+                "scanned": self._data.get("scanned"),
+                "films": len(self._data.get("videos") or []) + sum(1 for r in films.values() if r.get("video")),
+                "sources": [
+                    {
+                        "id": source_id(s),
+                        "name": s.get("name") or (names.get(source_id(s)) or {}).get("name") or source_id(s),
+                        "removable": s.get("channel_id") in trusted,
+                    }
+                    for s in self.sources
+                ],
+                "searches_left": self.searches_left(),
+                "budget": self.budget,
+                "searched": len(films),
+                "suggestions": [
+                    {
+                        "channel_id": cid,
+                        "name": s["name"],
+                        "url": f"https://www.youtube.com/channel/{cid}",
+                        "films": [
+                            {"name": f["name"], "year": f["year"], "url": video_url(f["video"]["id"]),
+                             "title": f["video"]["title"]}
+                            for f in s["films"].values()
+                        ],
+                    }
+                    for cid, s in sorted(self._state.get("suggestions", {}).items(),
+                                         key=lambda x: -len(x[1]["films"]))
+                ],
+            }
+
+    # ------------------------------------------------------------- results
     def apply(
         self, entries, results: dict[str, Availability], extra_titles: dict[str, str | None] | None = None
     ) -> dict[str, Availability]:
-        """Results with a YouTube offer added to films found on the channels (new objects).
+        """Results with a YouTube offer added to films found on YouTube (new objects).
 
         ``extra_titles``: more titles per entry key to look for, e.g. in the country's language.
         """
         extra_titles = extra_titles or {}
         with self._lock:
             matcher = self._matcher
+            searched = {k: r["video"] for k, r in self._state.get("films", {}).items() if r.get("video")}
+            trusted = self.trusted_channel_ids()
         out = dict(results)
         for entry in entries:
             availability = results.get(entry.key)
@@ -311,6 +596,8 @@ class YouTubeSource:
                 continue
             titles = [entry.name, availability.title, extra_titles.get(entry.key)]
             video = matcher.find(titles, entry.year or availability.year)
+            if video is None and searched.get(entry.key, {}).get("channel_id") in trusted:
+                video = searched[entry.key]
             if video is None:
                 continue
             offers = [o for o in availability.offers if not (o.provider == PROVIDER and o.type == OFFER_TYPE)]

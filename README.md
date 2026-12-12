@@ -32,8 +32,9 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
   list of the films you'd watch. In the lightweight version the result (and every movie night's
   matches) is saved automatically and can be deleted with one click.
 - **Free films on YouTube** (lightweight version, optional): with a YouTube Data API key, full films
-  that official channels such as Netzkino publish for free show up as a *YouTube* offer (free with
-  ads). See [docs/raspberry-pi.md](docs/raspberry-pi.md).
+  that official channels such as Netzkino or STUDIOCANAL publish for free show up as a *YouTube*
+  offer (free with ads). Films you can't watch otherwise are also searched for; films found on new
+  channels wait for an admin to trust the channel. See [docs/raspberry-pi.md](docs/raspberry-pi.md).
 - **Other lists** (lightweight version): add any public Letterboxd list by its link (synced nightly
   with the watchlist), or import lists from your Letterboxd export (.zip). Chips above the films
   choose which lists are shown; saved swipe results can be shown the same way.

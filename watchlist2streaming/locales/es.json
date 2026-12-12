@@ -231,5 +231,18 @@
 "night_opt_rent_buy": "También películas para alquilar o comprar",
 "night_deck_count": "{count} película(s) en el mazo",
 "night_begin": "Empezar a deslizar",
+"yt_title": "Películas gratis en YouTube",
+"yt_status": "{films} películas gratis de {sources} canal(es), leídas el {date}.",
+"yt_not_scanned": "Los canales aún no se han leído.",
+"yt_searches": "Búsquedas restantes hoy: {left} de {budget} · {searched} películas buscadas",
+"yt_sources": "Canales de confianza",
+"yt_untrust": "Dejar de confiar",
+"yt_untrust_confirm": "¿Dejar de mostrar películas de {name}?",
+"yt_suggestions": "Encontradas en otros canales",
+"yt_suggestions_note": "La búsqueda encontró estas películas en canales que aún no son de confianza, por eso no se muestran. Confía solo en canales oficiales de estudios o distribuidoras: los demás suelen ser subidas sin licencia que se eliminan. Un canal de confianza se lee completo cada semana.",
+"yt_trust": "Confiar en el canal",
+"yt_trusted": "{name} ahora es de confianza; sus películas aparecerán en breve.",
+"yt_ignore": "Ignorar",
+"yt_no_suggestions": "Nada nuevo.",
 "date_format": "%d/%m/%Y %H:%M"
 }

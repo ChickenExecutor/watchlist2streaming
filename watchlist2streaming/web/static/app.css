@@ -247,3 +247,7 @@ button.danger { background: #d4351c; border-color: #d4351c; color: #fff; }
 .lobby-person summary { font-weight: 600; cursor: pointer; }
 .lobby-person .title { display: block; margin: 8px 0 4px; font-size: .85rem; opacity: .8; }
 .lobby-count { font-weight: 600; margin: 4px 0 0; }
+.yt-suggestion { background: var(--panel); border-radius: 12px; padding: 8px 12px; margin: 8px 0; }
+.yt-suggestion a { font-weight: 600; }
+.yt-suggestion ul { margin: 6px 0; padding-inline-start: 20px; }
+.yt-suggestion li a { font-weight: normal; }

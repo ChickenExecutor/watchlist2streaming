@@ -1425,10 +1425,57 @@ function adminSection(p) {
     }));
   };
   api("GET", base).then(draw).catch((e) => list.replaceChildren(h("p", { class: "status error" }, e.message)));
-  return h("div", { class: "section" },
-    h("h3", {}, "👑 " + t("admin_title")),
-    h("p", { class: "note" }, t("admin_note")),
-    list);
+  return h("div", {},
+    h("div", { class: "section" },
+      h("h3", {}, "👑 " + t("admin_title")),
+      h("p", { class: "note" }, t("admin_note")),
+      list),
+    youtubeAdmin(p));
+}
+
+/** What the YouTube search found on channels nobody trusted yet: trust or ignore them. */
+function youtubeAdmin(p) {
+  const box = h("div", { class: "section", hidden: true });
+  const base = `/profiles/${p.id}/admin/YouTube`;
+  const run = async (action, channelId, done) => {
+    try {
+      draw(await api("POST", base + action, { channel_id: channelId }));
+      if (done) toast(done);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const draw = (s) => {
+    box.hidden = !s.enabled;
+    if (!s.enabled) return;
+    box.replaceChildren(
+      h("h3", {}, "▶️ " + t("yt_title")),
+      h("p", { class: "note" }, s.scanned
+        ? t("yt_status", { films: s.films, sources: s.sources.length, date: formatDate(s.scanned) })
+        : t("yt_not_scanned")),
+      h("p", { class: "note" }, t("yt_searches", { left: s.searches_left, budget: s.budget, searched: s.searched })),
+      h("label", { class: "title" }, t("yt_sources")),
+      h("div", { class: "yt-sources" }, s.sources.map((x) => h("div", { class: "list-row" },
+        h("span", {}, x.name),
+        x.removable ? h("button", {
+          class: "inline-btn", title: t("yt_untrust"),
+          onclick: () => confirm(t("yt_untrust_confirm", { name: x.name })) && run("/untrust", x.id),
+        }, "🗑") : null))),
+      h("label", { class: "title" }, t("yt_suggestions")),
+      s.suggestions.length
+        ? h("div", {}, h("p", { class: "note" }, t("yt_suggestions_note")),
+          s.suggestions.map((x) => h("div", { class: "yt-suggestion" },
+            h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.name),
+            h("ul", {}, x.films.map((f) => h("li", {},
+              h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer", title: f.title },
+                `${f.name} (${f.year || "?"})`)))),
+            h("div", { class: "row-buttons" },
+              h("button", { class: "primary", onclick: () => run("/trust", x.channel_id, t("yt_trusted", { name: x.name })) }, t("yt_trust")),
+              h("button", { onclick: () => run("/ignore", x.channel_id) }, t("yt_ignore"))))))
+        : h("p", { class: "note" }, t("yt_no_suggestions")));
+  };
+  api("GET", base).then(draw).catch(() => {});
+  return box;
 }
 
 function deleteProfileForm(p, close) {

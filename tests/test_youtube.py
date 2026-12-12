@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -23,19 +24,35 @@ class FakeResponse:
         return self.data
 
 
+NETZKINO = "UCnetzkino" + "A" * 14
+STUDIOCANAL = "UC8mnCoCi6eTQN0t8zapHYrA"
+PIRATE = "UCpirate" + "B" * 16
+CHANNEL_NAMES = {NETZKINO: "Netzkino", STUDIOCANAL: "STUDIOCANAL Germany", PIRATE: "Filme ganz umsonst"}
+
+
 class FakeYouTube:
-    """Answers like the YouTube Data API v3 for one channel with a few uploads."""
+    """Answers like the YouTube Data API v3: two channels, a playlist and a search."""
 
     VIDEOS = {
-        "v1": ("Heat (Action Thriller mit Al Pacino, ganzer Film auf Deutsch)", "PT2H50M", {}, "public"),
-        "v2": ("Heat - Offizieller Trailer", "PT2M10S", {}, "public"),
-        "v3": ("Se7en | Ganzer Film", "PT2H7M", {"blocked": ["DE", "AT"]}, "public"),
-        "v4": ("Gone Girl (2014) Ganzer Film", "PT2H29M", {"allowed": ["US"]}, "public"),
-        "v5": ("Die fabelhafte Welt der Amélie - Ganzer Film", "PT2H2M", {}, "public"),
-        "v6": ("Psycho (1998) – Remake", "PT1H45M", {}, "public"),
-        "v7": ("Drive", "PT1H40M", {}, "private"),
-        "v8": ("Der Butler", "PT2H12M", {"allowed": ["DE", "AT", "CH"]}, "public"),
+        "v1": ("Heat (Action Thriller mit Al Pacino, ganzer Film auf Deutsch)", "PT2H50M", {}, "public", NETZKINO),
+        "v2": ("Heat - Offizieller Trailer", "PT2M10S", {}, "public", NETZKINO),
+        "v3": ("Se7en | Ganzer Film", "PT2H7M", {"blocked": ["DE", "AT"]}, "public", NETZKINO),
+        "v4": ("Gone Girl (2014) Ganzer Film", "PT2H29M", {"allowed": ["US"]}, "public", NETZKINO),
+        "v5": ("Die fabelhafte Welt der Amélie - Ganzer Film", "PT2H2M", {}, "public", NETZKINO),
+        "v6": ("Psycho (1998) – Remake", "PT1H45M", {}, "public", NETZKINO),
+        "v7": ("Drive", "PT1H40M", {}, "private", NETZKINO),
+        "v8": ("Der Butler", "PT2H12M", {"allowed": ["DE", "AT", "CH"]}, "public", STUDIOCANAL),
+        # only found by searching
+        "s1": ("Perfect World | Ganzer Film", "PT2H18M", {}, "public", STUDIOCANAL),
+        "s2": ("Gone Girl - Ganzer Film Deutsch HD", "PT2H29M", {}, "public", PIRATE),
+        "s3": ("Gone Girl – Trailer", "PT2M", {}, "public", STUDIOCANAL),
     }
+    UPLOADS = {
+        NETZKINO: ["v1", "v2", "v3", "v4", "v5", "v6", "v7"],
+        STUDIOCANAL: ["v8", "s1", "s3"],
+        PIRATE: ["s2"],
+    }
+    SEARCH = {"Perfect World": ["s1"], "Gone Girl": ["s3", "s2"]}
 
     def __init__(self, status=200):
         self.calls = []
@@ -48,35 +65,44 @@ class FakeYouTube:
             return FakeResponse({"error": {"message": "The request cannot be completed because you have exceeded your quota."}}, self.status)
         assert params["key"] == "yt-key"
         if endpoint == "channels":
-            if params["forHandle"] != "@netzkino":
+            channel = NETZKINO if params.get("forHandle") == "@netzkino" else params.get("id")
+            if channel not in self.UPLOADS:
                 return FakeResponse({"items": []})
             return FakeResponse({"items": [{
-                "snippet": {"title": "Netzkino"},
-                "contentDetails": {"relatedPlaylists": {"uploads": "UUnetzkino"}},
+                "id": channel,
+                "snippet": {"title": CHANNEL_NAMES[channel]},
+                "contentDetails": {"relatedPlaylists": {"uploads": "UU" + channel[2:]}},
             }]})
         if endpoint == "playlists":
             if params["id"] != "PLfree":
                 return FakeResponse({"items": []})
-            return FakeResponse({"items": [{"snippet": {"title": "Kostenlose Filme", "channelTitle": "YouTube Filme"}}]})
+            return FakeResponse({"items": [{"snippet": {
+                "title": "Kostenlose Filme", "channelTitle": "YouTube Filme", "channelId": STUDIOCANAL}}]})
         if endpoint == "playlistItems" and params["playlistId"] == "PLfree":
             return FakeResponse({"items": [{"contentDetails": {"videoId": v}} for v in ("v8", "v1")]})
         if endpoint == "playlistItems":
-            assert params["playlistId"] == "UUnetzkino"
-            ids = [v for v in self.VIDEOS if v != "v8"]  # v8 is only in the playlist
-            page, nxt = (ids[:4], "p2") if "pageToken" not in params else (ids[4:], None)
+            ids = self.UPLOADS["UC" + params["playlistId"][2:]]
+            page, nxt = (ids[:4], "p2") if "pageToken" not in params and len(ids) > 4 else (ids[4:] if "pageToken" in params else ids, None)
             data = {"items": [{"contentDetails": {"videoId": v}} for v in page]}
             if nxt:
                 data["nextPageToken"] = nxt
             return FakeResponse(data)
+        if endpoint == "search":
+            assert params["type"] == "video" and params["regionCode"] == "DE"
+            ids = [v for title, found in self.SEARCH.items() if f'"{title}"' in params["q"] for v in found]
+            return FakeResponse({"items": [{"id": {"kind": "youtube#video", "videoId": v}} for v in ids]})
         if endpoint == "videos":
             items = []
             for vid in params["id"].split(","):
-                title, duration, region, privacy = self.VIDEOS[vid]
+                if vid not in self.VIDEOS:  # deleted: the API leaves it out
+                    continue
+                title, duration, region, privacy, channel = self.VIDEOS[vid]
                 details = {"duration": duration}
                 if region:
                     details["regionRestriction"] = region
-                items.append({"id": vid, "snippet": {"title": title}, "contentDetails": details,
-                              "status": {"privacyStatus": privacy}})
+                items.append({"id": vid, "snippet": {"title": title, "channelId": channel,
+                                                     "channelTitle": CHANNEL_NAMES[channel]},
+                              "contentDetails": details, "status": {"privacyStatus": privacy}})
             return FakeResponse({"items": items})
         raise AssertionError(endpoint)
 
@@ -112,7 +138,8 @@ def test_scan_keeps_full_films_that_play_in_germany():
     session = FakeYouTube()
     videos = youtube.scan("yt-key", [{"handle": "netzkino", "name": "Netzkino"}, {"handle": "gone"}], session=session)
     assert [v["id"] for v in videos] == ["v1", "v5", "v6"]  # no trailer, blocked, US-only or private videos
-    assert videos[0] == {"id": "v1", "title": FakeYouTube.VIDEOS["v1"][0], "channel": "Netzkino", "minutes": 170}
+    assert videos[0] == {"id": "v1", "title": FakeYouTube.VIDEOS["v1"][0], "channel": "Netzkino",
+                         "channel_id": NETZKINO, "minutes": 170}
     assert [c[0] for c in session.calls] == ["channels", "playlistItems", "playlistItems", "videos", "channels"]
 
 
@@ -125,7 +152,9 @@ def test_sources_from_links_handles_and_playlists():
     assert youtube.parse_source("PLwmzCUfjU8CYALIACpzxlo2kgX6n-Z12U") == {"playlist": "PLwmzCUfjU8CYALIACpzxlo2kgX6n-Z12U"}
     assert youtube.channels_from_env(" netzkino, ," + link) == [
         {"handle": "netzkino"}, {"playlist": "PLwmzCUfjU8CYALIACpzxlo2kgX6n-Z12U"}]
-    assert any(c.get("playlist") for c in youtube.default_channels())
+    assert youtube.parse_source(STUDIOCANAL) == {"channel_id": STUDIOCANAL}
+    assert youtube.parse_source(f"https://www.youtube.com/channel/{STUDIOCANAL}") == {"channel_id": STUDIOCANAL}
+    assert {"channel_id": STUDIOCANAL, "name": "STUDIOCANAL Germany"} in youtube.default_channels()
 
 
 def test_scan_reads_playlists():
@@ -243,3 +272,153 @@ def test_refresh_adds_youtube_films(tmp_path):
     # the shared cache keeps the data source's own results
     cached = [a for k, a, _ in AvailabilityCache(tmp_path / "cache.json").fresh_items() if "se7en" in k]
     assert cached and not cached[0].offers
+
+
+def entry(name, year):
+    return WatchlistEntry(added=None, name=name, year=year, uri="")
+
+
+def test_search_finds_films_on_trusted_channels_and_suggests_others(tmp_path):
+    session = FakeYouTube()
+    now = [datetime(2026, 12, 12, 12, 0)]
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [{"channel_id": NETZKINO}],
+                                   session=session, budget=3, clock=lambda: now[0])
+    source.scan()
+    calls = len(session.calls)
+    found = source.search([
+        ("a perfect world|1993", "A Perfect World", 1993, ["A Perfect World", "Perfect World", "A Perfect World"]),
+        ("gone girl|2014", "Gone Girl", 2014, ["Gone Girl", "Gone Girl"]),
+        ("heat|1995", "Heat", 1995, ["Heat"]),
+    ])
+    assert found == []  # STUDIOCANAL isn't trusted here, the other channel never is on its own
+    searches = [c[1] for c in session.calls[calls:] if c[0] == "search"]
+    assert searches[0]["q"] == '"A Perfect World"|"Perfect World"'  # English and German title in one search
+    assert searches[0]["videoDuration"] == "long"
+    status = source.status()
+    assert status["searches_left"] == 0 and status["searched"] == 3
+    assert [(s["name"], [f["name"] for f in s["films"]]) for s in status["suggestions"]] == [
+        ("STUDIOCANAL Germany", ["A Perfect World"]), ("Filme ganz umsonst", ["Gone Girl"])]
+
+    # nothing is searched again today, and not found ones only after three weeks
+    calls = len(session.calls)
+    assert source.search([("drive|2011", "Drive", 2011, ["Drive"])]) == []
+    assert len(session.calls) == calls
+    now[0] += timedelta(days=1)
+    assert not source.wants_search("heat|1995")
+    now[0] += timedelta(days=21)
+    assert source.wants_search("heat|1995")
+
+    # the admin trusts STUDIOCANAL: the film shows up now, the channel is scanned from now on
+    source.trust(STUDIOCANAL)
+    source.ignore(PIRATE)
+    assert source.status()["suggestions"] == []
+    assert {"channel_id": STUDIOCANAL, "name": "STUDIOCANAL Germany"} in source.sources and source.due()
+    films = {"a perfect world|1993": Availability(found=True, title="A Perfect World", year=1993),
+             "gone girl|2014": Availability(found=True, title="Gone Girl", year=2014)}
+    out = source.apply([entry("A Perfect World", 1993), entry("Gone Girl", 2014)], films)
+    assert out["a perfect world|1993"].offers[0].url.endswith("v=s1")
+    assert out["a perfect world|1993"].offers[0].quality == "STUDIOCANAL Germany"
+    assert out["gone girl|2014"].offers == []  # ignored channel
+    assert [s["removable"] for s in source.status()["sources"]] == [False, True]
+
+    # an ignored channel isn't suggested again
+    now[0] += timedelta(days=30)
+    source.search([("gone girl|2014", "Gone Girl", 2014, ["Gone Girl"])])
+    assert source.status()["suggestions"] == []
+
+    source.untrust(STUDIOCANAL)
+    assert source.apply([entry("A Perfect World", 1993)], films)["a perfect world|1993"].offers == []
+
+
+def test_search_stops_when_the_quota_is_used_up(tmp_path):
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [], session=FakeYouTube(status=403))
+    assert source.search([("heat|1995", "Heat", 1995, ["Heat"]), ("drive|2011", "Drive", 2011, ["Drive"])]) == []
+    assert source.searches_left() == 0
+    assert source.wants_search("heat|1995")  # not counted as searched
+
+
+def test_weekly_scan_checks_films_found_by_searching(tmp_path):
+    session = FakeYouTube()
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [{"channel_id": NETZKINO}], session=session)
+    source.scan()
+    source.search([("a perfect world|1993", "A Perfect World", 1993, ["Perfect World"])])
+    source.trust(STUDIOCANAL)
+    del FakeYouTube.VIDEOS["s1"]  # taken down
+    try:
+        session.UPLOADS = {**FakeYouTube.UPLOADS, STUDIOCANAL: ["v8"]}
+        source.scan()
+    finally:
+        FakeYouTube.VIDEOS["s1"] = ("Perfect World | Ganzer Film", "PT2H18M", {}, "public", STUDIOCANAL)
+    films = {"a perfect world|1993": Availability(found=True, title="A Perfect World", year=1993)}
+    assert source.apply([entry("A Perfect World", 1993)], films)["a perfect world|1993"].offers == []
+
+
+def test_refresh_jobs_search_films_nobody_can_watch(tmp_path):
+    store = ProfileStore(tmp_path)
+    anna = store.create("Anna", "anna-pw")
+    anna.save_watchlist(SAMPLE_CSV.read_bytes())  # incl. Se7en, Gone Girl, The Lighthouse ...
+    settings = anna.settings()
+    settings.subscriptions = ["Netflix"]
+    anna.save_settings(settings)
+
+    class Backend(LanguageBackend):
+        def lookup(self, title, year):
+            offers = {"Se7en": [Offer("Netflix", "flatrate")], "Gone Girl": [Offer("Apple TV", "rent", 3.99)],
+                      "The Lighthouse": [Offer("Pluto TV", "ads")]}.get(title, [])
+            return replace(super().lookup(title, year), offers=offers)
+
+    searched = []
+
+    class Source(youtube.YouTubeSource):
+        def search(self, candidates):
+            candidates = list(candidates)
+            searched.extend(candidates)
+            return ["gone girl|2014"]
+
+    source = Source(tmp_path / "youtube.json", "yt-key", [])
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), lambda *a, language="en", **k: Backend(language),
+                     refresh_hour=None, youtube=source)
+    jobs.run(anna.id)
+    assert jobs.search_youtube() == 1
+    keys = {c[0] for c in searched}
+    assert "gone girl|2014" in keys  # rent only: searched
+    assert "se7en|1995" not in keys  # on Netflix, which Anna has
+    assert "the lighthouse|2019" not in keys  # free with ads already
+    gone_girl = next(c for c in searched if c[0] == "gone girl|2014")
+    assert gone_girl[1:3] == ("Gone Girl", 2014) and "Gone Girl" in gone_girl[3]
+    assert jobs.status(anna.id)["state"] == "queued"  # gets the YouTube offer
+
+
+def test_admins_trust_or_ignore_suggested_channels(tmp_path):
+    import requests
+
+    from .test_web import start
+
+    server, anna, base = start(tmp_path)
+    ben = requests.Session()
+    ben.trust_env = False
+    try:
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})  # first profile: admin
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        a_url = base + "/api/profiles/anna/admin/YouTube"
+        assert anna.get(a_url).json() == {"enabled": False}
+
+        app = server.RequestHandlerClass.app
+        source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [{"channel_id": NETZKINO}],
+                                       session=FakeYouTube())
+        source.scan()
+        source.search([("a perfect world|1993", "A Perfect World", 1993, ["Perfect World"])])
+        app.jobs.youtube = source
+
+        assert ben.get(base + "/api/profiles/ben/admin/YouTube").status_code == 403
+        status = anna.get(a_url).json()
+        assert status["enabled"] and status["suggestions"][0]["channel_id"] == STUDIOCANAL
+        assert status["suggestions"][0]["films"][0]["url"] == "https://www.youtube.com/watch?v=s1"
+        assert anna.post(a_url + "/trust", json={"channel_id": "UCnothing"}).status_code == 400
+        status = anna.post(a_url + "/trust", json={"channel_id": STUDIOCANAL}).json()
+        assert status["suggestions"] == [] and status["sources"][-1]["removable"]
+        status = anna.post(a_url + "/untrust", json={"channel_id": STUDIOCANAL}).json()
+        assert len(status["sources"]) == 1
+        assert anna.post(a_url + "/bogus", json={}).status_code == 404
+    finally:
+        server.shutdown()

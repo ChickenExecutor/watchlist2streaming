@@ -231,5 +231,18 @@
 "night_opt_rent_buy": "Ook films om te huren of kopen",
 "night_deck_count": "{count} film(s) in de stapel",
 "night_begin": "Begin met swipen",
+"yt_title": "Gratis films op YouTube",
+"yt_status": "{films} gratis films van {sources} kanaal/kanalen, gelezen op {date}.",
+"yt_not_scanned": "De kanalen zijn nog niet gelezen.",
+"yt_searches": "Zoekopdrachten over vandaag: {left} van {budget} · {searched} films gezocht",
+"yt_sources": "Vertrouwde kanalen",
+"yt_untrust": "Niet meer vertrouwen",
+"yt_untrust_confirm": "Geen films van {name} meer tonen?",
+"yt_suggestions": "Gevonden op andere kanalen",
+"yt_suggestions_note": "De zoekopdracht vond deze films op kanalen die nog niet vertrouwd worden, dus ze worden niet getoond. Vertrouw alleen officiële kanalen van studio's of distributeurs: andere zijn vaak uploads zonder licentie die verwijderd worden. Een vertrouwd kanaal wordt elke week volledig gelezen.",
+"yt_trust": "Kanaal vertrouwen",
+"yt_trusted": "{name} wordt nu vertrouwd; de films verschijnen zo.",
+"yt_ignore": "Negeren",
+"yt_no_suggestions": "Niets nieuws.",
 "date_format": "%d-%m-%Y %H:%M"
 }

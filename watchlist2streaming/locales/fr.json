@@ -231,5 +231,18 @@
 "night_opt_rent_buy": "Aussi les films à louer ou acheter",
 "night_deck_count": "{count} film(s) dans le paquet",
 "night_begin": "Commencer à swiper",
+"yt_title": "Films gratuits sur YouTube",
+"yt_status": "{films} films gratuits de {sources} chaîne(s), lus le {date}.",
+"yt_not_scanned": "Les chaînes n'ont pas encore été lues.",
+"yt_searches": "Recherches restantes aujourd'hui : {left} sur {budget} · {searched} films cherchés",
+"yt_sources": "Chaînes de confiance",
+"yt_untrust": "Ne plus faire confiance",
+"yt_untrust_confirm": "Ne plus afficher les films de {name} ?",
+"yt_suggestions": "Trouvés sur d'autres chaînes",
+"yt_suggestions_note": "La recherche a trouvé ces films sur des chaînes pas encore approuvées ; ils ne sont donc pas affichés. N'approuvez que les chaînes officielles de studios ou distributeurs : les autres sont souvent des mises en ligne sans licence, supprimées ensuite. Une chaîne approuvée est lue entièrement chaque semaine.",
+"yt_trust": "Approuver la chaîne",
+"yt_trusted": "{name} est approuvée ; ses films apparaîtront bientôt.",
+"yt_ignore": "Ignorer",
+"yt_no_suggestions": "Rien de nouveau.",
 "date_format": "%d/%m/%Y %H:%M"
 }

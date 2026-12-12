@@ -30,7 +30,7 @@ from ..cache import AvailabilityCache
 from ..i18n import LANGUAGES, RTL_LANGUAGES, STRINGS
 from ..watchlist import WatchlistError
 from ..ratings import RatingCache, film_url
-from ..youtube import YouTubeSource, channels_from_env
+from ..youtube import YouTubeError, YouTubeSource, channels_from_env
 from .jobs import JobRunner, needs_refresh, wants_ratings
 from .nights import NightError, NightStore
 from ..grouping import group_provider
@@ -586,6 +586,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET":
                 return self._json(app.store.list())
             return self._error(404, "Not found")
+        if target == "YouTube":  # profile ids are lower case: no clash
+            return self._youtube(method, action)
         profile = app.store.get(target)
         if method != "POST":
             return self._error(404, "Not found")
@@ -605,6 +607,29 @@ class Handler(BaseHTTPRequestHandler):
         else:
             return self._error(404, "Not found")
         return self._json(app.store.list())
+
+    def _youtube(self, method: str, action: str) -> None:
+        """Admins see what the YouTube search found and trust or ignore channels."""
+        jobs = self.app.jobs
+        youtube = jobs.youtube
+        if youtube is None:
+            return self._json({"enabled": False}) if method == "GET" else self._error(400, "YouTube is off.")
+        if method == "GET" and action == "":
+            return self._json(youtube.status())
+        if method != "POST" or action not in ("/trust", "/ignore", "/untrust"):
+            return self._error(404, "Not found")
+        channel_id = str(self._json_body().get("channel_id", ""))[:64]
+        try:
+            getattr(youtube, action[1:])(channel_id)
+        except YouTubeError as exc:
+            return self._error(400, str(exc))
+        if action != "/ignore":  # read the channel's films (or drop them), then update every profile
+            threading.Thread(target=jobs.scan_youtube, name="w2s-youtube-scan", daemon=True).start()
+        if action == "/trust":
+            for profile in self.app.store.all():
+                jobs.enqueue(profile.id)  # the films found by searching show up right away
+        log.info("YouTube channel %s: %s", channel_id, action[1:])
+        return self._json(youtube.status())
 
     def _night(self, method: str, pid: str, code: str | None, action: str) -> None:
         nights = self.app.nights

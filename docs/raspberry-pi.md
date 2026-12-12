@@ -54,32 +54,43 @@ Edit `/etc/watchlist2streaming.env` (`sudo nano /etc/watchlist2streaming.env`), 
 | `W2S_REFRESH_HOUR` | Hour of the nightly refresh. It syncs from Letterboxd for profiles that enabled syncing, then updates availability. `-1` turns it off. |
 | `W2S_WORKERS` | Parallel lookups (2 for a Zero, 4–6 for a Pi 3/4/5) |
 | `YOUTUBE_API_KEY` | YouTube Data API key. Turns on free films from official YouTube channels (see below). |
-| `W2S_YOUTUBE_CHANNELS` | Channels and playlists to read instead of the defaults, comma-separated: handles, playlist ids or playlist links |
+| `W2S_YOUTUBE_CHANNELS` | Channels and playlists to read instead of the defaults, comma-separated: handles, channel or playlist ids, or links |
 
 Data lives in `data-lite/` inside the repository folder: one folder per profile (watchlist,
 other Letterboxd lists, saved swipe results) plus a shared cache, so a film on several watchlists is only looked up once.
 
 ### Free films on YouTube
 
-Some rights holders put whole films on their own YouTube channels for free (with ads), in Germany
-for example Netzkino, and YouTube itself shows films for free with ads (*Filme & Serien*), collected
-in playlists. With a YouTube Data API key the Pi reads these channels and playlists once a week (and
-right after the first start or a change of the list), keeps the full-length videos that play in
-Germany, and shows matching films with a *YouTube* offer under *Free with ads*. Video titles are
-compared with the film's German title too, whatever language a profile uses. Matching goes by title and year, so a rare wrong match
-is possible.
+Film distributors put whole films on their own YouTube channels for free (with ads), in Germany for
+example Netzkino and STUDIOCANAL. With a YouTube Data API key the Pi finds them in two ways and shows
+them with a *YouTube* offer under *Free with ads*:
+
+- **Channels:** once a week (and right after the first start or a change of the list) it reads all
+  uploads of the trusted channels and keeps the full-length videos that play in Germany.
+- **Search:** films that no profile can watch with its subscriptions or for free (also films only to
+  rent or buy) are searched for by their German and English title, up to 90 searches a day. A film
+  that isn't found is searched again after three weeks. Films found on a channel that isn't trusted
+  yet are not shown: an admin sees them under **Settings → Free films on YouTube** and can trust the
+  channel (it is then read every week) or ignore it. Only trust official channels; other "ganzer
+  Film" uploads are often unlicensed and get deleted.
+
+Video titles are compared with the film's German and original title, whatever language a profile
+uses. Matching goes by title and year, so a rare wrong match is possible.
 
 1. In the [Google Cloud Console](https://console.cloud.google.com/) create a project, enable the
    *YouTube Data API v3* and create an API key (restrict it to that API).
 2. Add it on the Pi only: `sudo nano /etc/watchlist2streaming.env`, line `YOUTUBE_API_KEY=...`, then
    `sudo systemctl restart watchlist2streaming`. Never put the key into the repository or a chat.
-3. `journalctl -u watchlist2streaming | grep -i youtube` shows a line per channel or playlist and
-   "YouTube: N free films found" after the scan.
+3. `journalctl -u watchlist2streaming | grep -i youtube` shows a line per channel, "YouTube: N free
+   films found" after the scan, and how many films each search pass found.
 
-The weekly scan uses roughly 2 quota units per 50 videos of a channel, far below the free daily quota.
-The channels and playlists are in `watchlist2streaming/youtube_channels.json`. To use others, set
-`W2S_YOUTUBE_CHANNELS` to comma-separated channel handles, playlist ids or links to a playlist (any
-YouTube link with `list=...` in it).
+Quota: a search costs 100 of the 10,000 free units a day, so 90 searches use most of it; reading
+the channels costs about 2 units per 50 videos. The quota resets at midnight Pacific time (9:00 in
+Germany). Google can raise it on request (free, takes a while).
+
+The default channels are in `watchlist2streaming/youtube_channels.json`. To use others, set
+`W2S_YOUTUBE_CHANNELS` to comma-separated channel handles, channel ids, playlist ids or links to a
+channel or playlist. Channels an admin trusts are added to these.
 
 ## Access from outside your home
 

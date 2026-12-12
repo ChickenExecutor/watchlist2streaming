@@ -19,6 +19,7 @@ from ..backends import backend_language
 from ..backends.base import Backend
 from ..cache import AvailabilityCache
 from ..ratings import RatingCache, fetch_ratings, film_url
+from ..grouping import subscribed
 from ..service import lookup_all
 from .store import Profile, ProfileError, ProfileStore
 
@@ -87,8 +88,67 @@ class JobRunner:
         threading.Thread(target=self._worker, name="w2s-worker", daemon=True).start()
         if self.refresh_hour is not None:
             threading.Thread(target=self._scheduler, name="w2s-scheduler", daemon=True).start()
-        if self.youtube is not None and self.youtube.due():  # never scanned (or long ago)
-            threading.Thread(target=self.scan_youtube, name="w2s-youtube", daemon=True).start()
+        if self.youtube is not None and self.youtube.enabled:
+            threading.Thread(target=self._youtube_loop, name="w2s-youtube", daemon=True).start()
+
+    def _youtube_loop(self) -> None:
+        """Weekly scan of the channels; searches for missing films while no refresh is running."""
+        time.sleep(30)  # let the refreshes after the start begin first
+        while True:
+            try:
+                if self.youtube.due():
+                    self.scan_youtube()
+                if self.idle() and self.youtube.searches_left() > 0:
+                    self.search_youtube()
+            except Exception:  # keep the loop alive
+                log.exception("YouTube update failed")
+            time.sleep(600)
+
+    def idle(self) -> bool:
+        with self._lock:
+            busy = any(s.get("state") in ("queued", "running") for s in self._status.values())
+        return not busy and self._queue.empty()
+
+    def search_youtube(self) -> int:
+        """Search YouTube for films no profile can watch with its subscriptions or for free.
+
+        Returns how many were found; their profiles get the YouTube offer right away.
+        """
+        youtube = self.youtube
+        if youtube is None or not youtube.enabled or youtube.searches_left() <= 0:
+            return 0
+        candidates: dict[str, tuple[str, str, int | None, list]] = {}
+        owners: dict[str, set[str]] = {}
+        for profile in self.store.all():
+            settings = profile.settings()
+            stored = profile.results().get("films") or {}
+            subscriptions = set(settings.subscriptions)
+            missing = []
+            for entry in profile.entries():
+                availability = stored.get(entry.key)
+                if not availability or not availability.get("found"):
+                    continue
+                offers = availability.get("offers") or []
+                if any(o.get("type") in ("free", "ads") for o in offers):
+                    continue  # free already (also on YouTube)
+                if any(o.get("type") == "flatrate" and subscribed(o.get("provider", ""), subscriptions)
+                       for o in offers):
+                    continue
+                missing.append(entry)
+                owners.setdefault(entry.key, set()).add(profile.id)
+            if not missing:
+                continue
+            german = self._country_titles(effective_backend(settings, bool(self.tmdb_key)), settings.language,
+                                          [e for e in missing if youtube.wants_search(e.key)])
+            for entry in missing:
+                titles = [entry.name, stored[entry.key].get("title"), german.get(entry.key)]
+                if entry.key in candidates:
+                    titles = candidates[entry.key][3] + titles
+                candidates[entry.key] = (entry.key, entry.name, entry.year, titles)
+        found = youtube.search(candidates.values())
+        for profile_id in {pid for key in found for pid in owners.get(key, ())}:
+            self.enqueue(profile_id)  # cached lookups: quick
+        return len(found)
 
     def scan_youtube(self, *, refresh: bool = True) -> None:
         """Read the YouTube channels again (weekly), then add the films to every profile."""
@@ -121,8 +181,6 @@ class JobRunner:
             today = now.date().isoformat()
             if now.hour == self.refresh_hour and self._last_nightly != today:
                 self._last_nightly = today
-                if self.youtube is not None and self.youtube.due():
-                    self.scan_youtube(refresh=False)  # the refresh below adds the films
                 for profile in self.store.all():
                     self.enqueue(profile.id, sync=True)
             time.sleep(60)
@@ -175,7 +233,7 @@ class JobRunner:
             self.forget(profile_id)
             return
         if self.youtube is not None:
-            results = self.youtube.apply(entries, results, self._country_titles(used, settings, backend, entries))
+            results = self.youtube.apply(entries, results, self._country_titles(used, settings.language, entries))
         profile.save_results(used, getattr(backend, "language", ""), results)
 
         if self.ratings is not None and wants_ratings(settings):
@@ -197,14 +255,14 @@ class JobRunner:
         )
 
 
-    def _country_titles(self, used: str, settings, backend, entries) -> dict[str, str | None]:
+    def _country_titles(self, used: str, profile_language: str, entries) -> dict[str, str | None]:
         """Film titles in the language of YouTube's video titles, when the profile uses another.
 
         Mostly cached or a title-only lookup (the films were just looked up in the
         profile's language), see ``lookup_all``.
         """
         language = self.youtube.language
-        if (getattr(backend, "language", "") or "")[:2].lower() == language:
+        if (profile_language or "")[:2].lower() == language or not entries:
             return {}
         try:
             local = self.make_backend(used, tmdb_key=self.tmdb_key, country=self.country, language=language)

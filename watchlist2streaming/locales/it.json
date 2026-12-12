@@ -231,5 +231,18 @@
 "night_opt_rent_buy": "Anche film da noleggiare o acquistare",
 "night_deck_count": "{count} film nel mazzo",
 "night_begin": "Inizia lo swipe",
+"yt_title": "Film gratuiti su YouTube",
+"yt_status": "{films} film gratuiti da {sources} canale/i, letti il {date}.",
+"yt_not_scanned": "I canali non sono ancora stati letti.",
+"yt_searches": "Ricerche rimaste oggi: {left} su {budget} · {searched} film cercati",
+"yt_sources": "Canali attendibili",
+"yt_untrust": "Non fidarti più",
+"yt_untrust_confirm": "Non mostrare più i film di {name}?",
+"yt_suggestions": "Trovati su altri canali",
+"yt_suggestions_note": "La ricerca ha trovato questi film su canali non ancora attendibili, quindi non vengono mostrati. Fidati solo dei canali ufficiali di studi o distributori: gli altri sono spesso caricamenti senza licenza che vengono rimossi. Un canale attendibile viene letto per intero ogni settimana.",
+"yt_trust": "Fidati del canale",
+"yt_trusted": "{name} ora è attendibile; i suoi film appariranno a breve.",
+"yt_ignore": "Ignora",
+"yt_no_suggestions": "Niente di nuovo.",
 "date_format": "%d/%m/%Y %H:%M"
 }
