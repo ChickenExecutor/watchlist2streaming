@@ -1470,6 +1470,21 @@ function adminSection(p) {
 function youtubeAdmin(p) {
   const box = h("div", { class: "section", hidden: true });
   const base = `/profiles/${p.id}/admin/YouTube`;
+  const ui = { waitingOpen: false };  // kept open when the box is drawn again
+  const searchFilm = async (film, button) => {
+    button.disabled = true;
+    button.textContent = "…";
+    try {
+      const s = await api("POST", base + "/searchfilm", { key: film.key });
+      toast(t(s.found ? "yt_film_found" : "yt_film_not_found", { title: film.title }));
+      draw(s);
+      if (s.found) watchStatus(await api("GET", `/profiles/${p.id}/status`));
+    } catch (e) {
+      toast(e.message);
+      button.disabled = false;
+      button.textContent = t("yt_search_film");
+    }
+  };
   const run = async (action, channelId, done, videoId) => {
     try {
       draw(await api("POST", base + action, videoId ? { video_id: videoId } : { channel_id: channelId }));
@@ -1526,7 +1541,7 @@ function youtubeAdmin(p) {
               onclick: () => confirm(t("yt_block_confirm", { name: x.name })) && run("/block", x.channel_id),
             }, t("yt_block"))))))
         : h("p", { class: "note" }, t("yt_nothing_found")),
-      waitingList(s),
+      waitingList(s, searchFilm, ui),
       s.blocked.length ? h("label", { class: "title" }, t("yt_blocked_title")) : "",
       h("div", {}, s.blocked.map((x) => h("div", { class: "list-row" },
         h("span", {}, x.name + (x.by ? " · " + t("yt_by", { name: x.by }) : "")),
@@ -1542,20 +1557,29 @@ function youtubeAdmin(p) {
 }
 
 /** Films the YouTube search hasn't looked for yet (only so many searches a day). */
-function waitingList(s) {
+function waitingList(s, searchFilm, ui) {
   const waiting = s.waiting || [];
   if (!waiting.length) return "";
   const shown = waiting.slice(0, 300);
-  return h("details", { class: "yt-suggestion" },
+  const box = h("details", { class: "yt-suggestion", ontoggle: () => { ui.waitingOpen = box.open; } },
     h("summary", {}, t("yt_waiting_title", { count: waiting.length })),
     h("p", { class: "note" }, t("yt_waiting_note", { budget: s.budget,
       // today's searches left first, then a full day's worth each day
       days: 1 + Math.max(0, Math.ceil((waiting.length - s.searches_left) / s.budget)) })),
-    h("ol", {}, shown.map((f) => h("li", {},
-      f.title + (f.year ? ` (${f.year})` : ""),
-      h("small", {}, " · " + (f.searched ? t("yt_searched_on", { date: formatDate(f.searched) }) : t("yt_never_searched")) +
-        " · " + f.profiles.join(", "))))),
+    h("ol", {}, shown.map((f) => {
+      const button = h("button", {
+        class: "inline-btn", disabled: !s.searches_left || s.searching,
+        onclick: () => searchFilm(f, button),
+      }, t("yt_search_film"));
+      return h("li", { class: "yt-waiting" },
+        h("span", {}, f.title + (f.year ? ` (${f.year})` : ""),
+          h("small", {}, " · " + (f.searched ? t("yt_searched_on", { date: formatDate(f.searched) }) : t("yt_never_searched")) +
+            " · " + f.profiles.join(", "))),
+        button);
+    })),
     waiting.length > shown.length ? h("p", { class: "note" }, t("yt_waiting_more", { count: waiting.length - shown.length })) : "");
+  box.open = ui.waitingOpen;
+  return box;
 }
 
 function deleteProfileForm(p, close) {

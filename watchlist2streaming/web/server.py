@@ -628,6 +628,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(400, "No searches left today.")
             threading.Thread(target=jobs.search_youtube, name="w2s-youtube-search", daemon=True).start()
             return self._json({**status(), "searching": True})
+        if method == "POST" and action == "/searchfilm":  # one waiting film, right away
+            key = str(self._json_body().get("key", ""))[:300]
+            try:
+                found = jobs.search_youtube_film(key)
+            except (ValueError, YouTubeError) as exc:
+                return self._error(400, str(exc))
+            log.info("YouTube search for %s: %s", key, "found" if found else "not found")
+            return self._json({**status(), "found": found})
         if method != "POST" or action not in ("/block", "/unblock", "/untrust", "/unhide"):
             return self._error(404, "Not found")
         body = self._json_body()

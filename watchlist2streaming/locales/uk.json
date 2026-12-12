@@ -265,5 +265,8 @@
 "yt_never_searched": "ще не шукали",
 "yt_searched_on": "не знайдено {date}",
 "yt_waiting_more": "… і ще {count}",
+"yt_search_film": "Шукати зараз",
+"yt_film_found": "Знайдено на YouTube: {title}",
+"yt_film_not_found": "Немає на YouTube: {title}",
 "date_format": "%d.%m.%Y %H:%M"
 }

@@ -491,6 +491,8 @@ def test_admins_see_search_finds_and_block_channels(tmp_path):
         assert anna.post(a_url + "/unblock", json={"channel_id": STUDIOCANAL}).json()["blocked"] == []
         assert anna.post(a_url + "/trust", json={"channel_id": STUDIOCANAL}).status_code == 404
         assert anna.post(a_url + "/search", json={}).json()["searching"]
+        response = anna.post(a_url + "/searchfilm", json={"key": "heat|1995"})
+        assert response.status_code == 400 and "waiting" in response.json()["error"]  # not on Anna's list
 
         # anyone can mark a film as fake: a found uploader is blocked, a weekly channel loses that video only
         fake = base + "/api/profiles/ben/fake"
@@ -541,3 +543,29 @@ def test_videos_must_be_about_as_long_as_the_film(tmp_path):
     assert source.apply([entry("A Perfect World", 1993)], films)["a perfect world|1993"].offers
     films["a perfect world|1993"].runtime = 90  # a find stored before the check: shown only if it fits
     assert source.apply([entry("A Perfect World", 1993)], films)["a perfect world|1993"].offers == []
+
+
+def test_admins_can_search_one_waiting_film_right_away(tmp_path):
+    store = ProfileStore(tmp_path)
+    anna = store.create("Anna", "anna-pw")
+    anna.save_watchlist(SAMPLE_CSV.read_bytes())
+    session = FakeYouTube()
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [], session=session, budget=5)
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"),
+                     lambda *a, language="en", **k: LanguageBackend(language), refresh_hour=None, youtube=source)
+    jobs.run(anna.id)
+    waiting = len(jobs.youtube_waiting())
+    assert jobs.search_youtube_film("gone girl|2014") is True
+    assert [c[1]["q"] for c in session.calls if c[0] == "search"] == ['"Gone Girl"']  # just that film
+    assert jobs.status(anna.id)["state"] == "queued"  # gets the link
+    assert source.searches_left() == 4 and len(jobs.youtube_waiting()) == waiting - 1
+    with pytest.raises(ValueError):
+        jobs.search_youtube_film("gone girl|2014")  # not waiting any more
+    with pytest.raises(ValueError):
+        jobs.search_youtube_film("nothing|2000")
+    assert jobs.search_youtube_film("se7en|1995") is False  # searched, not found
+    assert not source.wants_search("se7en|1995")
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [], session=FakeYouTube(status=500))
+    jobs.youtube = source
+    with pytest.raises(ValueError, match="failed"):
+        jobs.search_youtube_film("black swan|2010")

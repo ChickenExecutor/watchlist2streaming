@@ -338,6 +338,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_never_searched": "not searched yet",
         "yt_searched_on": "not found on {date}",
         "yt_waiting_more": "… and {count} more",
+        "yt_search_film": "Search now",
+        "yt_film_found": "Found on YouTube: {title}",
+        "yt_film_not_found": "Not on YouTube: {title}",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -652,6 +655,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_never_searched": "noch nicht gesucht",
         "yt_searched_on": "am {date} nicht gefunden",
         "yt_waiting_more": "… und {count} weitere",
+        "yt_search_film": "Jetzt suchen",
+        "yt_film_found": "Auf YouTube gefunden: {title}",
+        "yt_film_not_found": "Nicht auf YouTube: {title}",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

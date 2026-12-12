@@ -265,5 +265,8 @@
 "yt_never_searched": "nog niet gezocht",
 "yt_searched_on": "niet gevonden op {date}",
 "yt_waiting_more": "… en nog {count}",
+"yt_search_film": "Nu zoeken",
+"yt_film_found": "Gevonden op YouTube: {title}",
+"yt_film_not_found": "Niet op YouTube: {title}",
 "date_format": "%d-%m-%Y %H:%M"
 }

@@ -265,5 +265,8 @@
 "yt_never_searched": "هنوز جستجو نشده",
 "yt_searched_on": "در {date} پیدا نشد",
 "yt_waiting_more": "… و {count} مورد دیگر",
+"yt_search_film": "اکنون جستجو کن",
+"yt_film_found": "در یوتیوب پیدا شد: {title}",
+"yt_film_not_found": "در یوتیوب نیست: {title}",
 "date_format": "%Y-%m-%d %H:%M"
 }

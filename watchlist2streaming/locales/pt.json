@@ -265,5 +265,8 @@
 "yt_never_searched": "ainda não pesquisado",
 "yt_searched_on": "não encontrado em {date}",
 "yt_waiting_more": "… e mais {count}",
+"yt_search_film": "Pesquisar agora",
+"yt_film_found": "Encontrado no YouTube: {title}",
+"yt_film_not_found": "Não está no YouTube: {title}",
 "date_format": "%d/%m/%Y %H:%M"
 }
