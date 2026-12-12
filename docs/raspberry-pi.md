@@ -66,13 +66,15 @@ example Netzkino and STUDIOCANAL. With a YouTube Data API key the Pi finds them 
 them with a *YouTube* offer under *Free with ads*:
 
 - **Channels:** once a week (and right after the first start or a change of the list) it reads all
-  uploads of the trusted channels and keeps the full-length videos that play in Germany.
+  uploads of the configured channels and keeps the full-length videos that play in Germany.
 - **Search:** films that no profile can watch with its subscriptions or for free (also films only to
   rent or buy) are searched for by their German and English title, up to 90 searches a day. A film
-  that isn't found is searched again after three weeks. Films found on a channel that isn't trusted
-  yet are not shown: an admin sees them under **Settings → Free films on YouTube** and can trust the
-  channel (it is then read every week) or ignore it. Only trust official channels; other "ganzer
-  Film" uploads are often unlicensed and get deleted.
+  that isn't found is searched again after three weeks. Finds from any channel are shown right
+  away, except YouTube's own film store (those films cost money), reviews, trailers and similar.
+
+**Search finds can be unofficial (pirated or fake) uploads.** The app marks every YouTube link with
+⚠️ and says so below the films. Under **Settings → Free films on YouTube** an admin sees what the
+search found, by channel, and can block a channel whose videos are fake or not the film.
 
 Video titles are compared with the film's German and original title, whatever language a profile
 uses. Matching goes by title and year, so a rare wrong match is possible.
@@ -90,7 +92,7 @@ Germany). Google can raise it on request (free, takes a while).
 
 The default channels are in `watchlist2streaming/youtube_channels.json`. To use others, set
 `W2S_YOUTUBE_CHANNELS` to comma-separated channel handles, channel ids, playlist ids or links to a
-channel or playlist. Channels an admin trusts are added to these.
+channel or playlist.
 
 ## Access from outside your home
 

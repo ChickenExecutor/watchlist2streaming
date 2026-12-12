@@ -4,16 +4,15 @@ Rights holders publish whole films on their own YouTube channels, in Germany
 e.g. Netzkino or STUDIOCANAL. Two ways to find them, both with the YouTube Data
 API (needs ``YOUTUBE_API_KEY``):
 
-* Scan: once a week all uploads of the trusted channels (and playlists) are read
-  into ``youtube.json``: the sources in ``youtube_channels.json`` (or
-  ``W2S_YOUTUBE_CHANNELS``) plus the channels an admin trusted.
+* Scan: once a week all uploads of the channels (and playlists) in
+  ``youtube_channels.json`` (or ``W2S_YOUTUBE_CHANNELS``) are read into
+  ``youtube.json``.
 * Search: films no profile can watch with its subscriptions or for free are
   searched for by title (German and English in one query), up to ``budget``
   searches a day (a search costs 100 of the 10,000 daily quota units). A film
-  that is not found is searched again after three weeks. A film found on a
-  channel that is not trusted yet becomes a suggestion: an admin can trust the
-  channel (then it is scanned weekly) or ignore it. Unofficial uploads are never
-  shown on their own. Kept in ``youtube_state.json``.
+  that is not found is searched again after three weeks. Search finds can be
+  unofficial (pirated or fake) uploads: the app says so next to YouTube links,
+  and an admin can block a channel. Kept in ``youtube_state.json``.
 
 Only public videos of at least 45 minutes that play in the country count. A film
 matches when a video title starts with the film's title (original, translated, or
@@ -378,20 +377,25 @@ class YouTubeSource:
         return about_the_film(rest)
 
     def _forget_store_channel(self) -> None:
-        """Suggestions and finds from YouTube's store or of reviews etc. (from before they were left out) go."""
+        """Clean up older state: suggestions become finds; the store, reviews etc. and blocked channels go."""
         changed = False
-        suggestions = self._state.get("suggestions", {})
-        for channel_id, suggestion in list(suggestions.items()):
-            films = suggestion.get("films", {})
-            for key in [k for k, f in films.items() if self._not_a_film(f.get("name"), f.get("video") or {})]:
-                del films[key]
-                changed = True
-            if is_store_channel(channel_id, suggestion.get("name")) or not films:
-                del suggestions[channel_id]
-                changed = True
+        films = self._state.setdefault("films", {})
+        for suggestion in self._state.pop("suggestions", {}).values():  # from when admins had to trust
+            changed = True
+            for key, film in suggestion.get("films", {}).items():
+                if film.get("video"):
+                    films[key] = {"checked": self.clock().isoformat(timespec="seconds"), "video": film["video"]}
+        if "ignored" in self._state:  # ids only, from before "blocked" had names
+            blocked = self._state.setdefault("blocked", [])
+            for channel_id in self._state.pop("ignored"):
+                if not any(b["channel_id"] == channel_id for b in blocked):
+                    blocked.append({"channel_id": channel_id, "name": channel_id})
+            changed = True
+        blocked = self.blocked_ids()
         for key, record in self._state.get("films", {}).items():
             video = record.get("video")
             if video and (is_store_channel(video.get("channel_id"), video.get("channel"))
+                          or video.get("channel_id") in blocked
                           or self._not_a_film(key.rpartition("|")[0], video)):
                 record["video"] = None
                 changed = True
@@ -427,7 +431,7 @@ class YouTubeSource:
 
     @property
     def sources(self) -> list[dict]:
-        """Configured sources plus the channels an admin trusted."""
+        """Configured sources plus channels an admin trusted (in earlier versions)."""
         with self._lock:
             out = list(self.channels)
             known = {source_id(s) for s in out}
@@ -443,6 +447,9 @@ class YouTubeSource:
             ids.discard("")
             ids.discard(None)
             return ids
+
+    def blocked_ids(self) -> set[str]:
+        return {b["channel_id"] for b in self._state.get("blocked", [])}
 
     def due(self, now: datetime | None = None) -> bool:
         if not self.enabled or not self.sources:
@@ -521,7 +528,7 @@ class YouTubeSource:
             return True
 
     def search(self, candidates: Iterable[tuple[str, str, int | None, list]]) -> list[str]:
-        """Search films (key, name, year, titles) not yet found; returns the keys found on trusted channels.
+        """Search films (key, name, year, titles) not yet found; returns the keys found.
 
         Never-searched films first, then the ones searched longest ago; stops when
         today's searches are used up.
@@ -553,16 +560,9 @@ class YouTubeSource:
             with self._lock:
                 self._count_search()
                 record = {"checked": self.clock().isoformat(timespec="seconds"), "video": None}
-                if video is not None:
-                    video = {k: v for k, v in video.items() if k != "years"}
-                    if video["channel_id"] in self.trusted_channel_ids():
-                        record["video"] = video
-                        found.append(key)
-                    elif video["channel_id"] not in self._state.get("ignored", []):
-                        suggestions = self._section("suggestions", {})
-                        suggestion = suggestions.setdefault(
-                            video["channel_id"], {"name": video["channel"], "films": {}})
-                        suggestion["films"][key] = {"name": name, "year": year, "video": video}
+                if video is not None and video["channel_id"] not in self.blocked_ids():
+                    record["video"] = {k: v for k, v in video.items() if k != "years"}
+                    found.append(key)
                 films[key] = record
                 self._save_state()
         with self._lock:
@@ -574,35 +574,32 @@ class YouTubeSource:
             }
             self._save_state()
         if searched:
-            log.info("YouTube search: %d film(s) searched, %d found on trusted channels, %d searches left today",
+            log.info("YouTube search: %d film(s) searched, %d found, %d searches left today",
                      searched, len(found), self.searches_left())
         return found
 
     # ------------------------------------------------------------- admin choices
-    def trust(self, channel_id: str) -> None:
+    def block(self, channel_id: str) -> None:
+        """Films from this channel are never shown again (fake or wrong uploads)."""
         with self._lock:
-            if is_store_channel(channel_id):
-                raise YouTubeError("YouTube's own store sells and rents films; they aren't free.")
-            suggestion = self._section("suggestions", {}).pop(channel_id, None)
-            if suggestion is None:
-                raise YouTubeError("No suggestion for this channel.")
-            trusted = self._section("trusted", [])
-            if not any(c["channel_id"] == channel_id for c in trusted):
-                trusted.append({"channel_id": channel_id, "name": suggestion["name"]})
             films = self._section("films", {})
-            for key, film in suggestion["films"].items():  # shown right away, before the next scan
-                films[key] = {"checked": self.clock().isoformat(timespec="seconds"), "video": film["video"]}
-            ignored = self._section("ignored", [])
-            if channel_id in ignored:
-                ignored.remove(channel_id)
+            name = next((r["video"].get("channel") for r in films.values()
+                         if r.get("video") and r["video"].get("channel_id") == channel_id), None)
+            if name is None:
+                raise YouTubeError("No films from this channel.")
+            now = self.clock().isoformat(timespec="seconds")
+            for record in films.values():
+                if record.get("video") and record["video"].get("channel_id") == channel_id:
+                    record["video"] = None
+                    record["checked"] = now
+            blocked = self._section("blocked", [])
+            if not any(b["channel_id"] == channel_id for b in blocked):
+                blocked.append({"channel_id": channel_id, "name": name})
             self._save_state()
 
-    def ignore(self, channel_id: str) -> None:
+    def unblock(self, channel_id: str) -> None:
         with self._lock:
-            self._section("suggestions", {}).pop(channel_id, None)
-            ignored = self._section("ignored", [])
-            if channel_id not in ignored:
-                ignored.append(channel_id)
+            self._state["blocked"] = [b for b in self._section("blocked", []) if b["channel_id"] != channel_id]
             self._save_state()
 
     def untrust(self, channel_id: str) -> None:
@@ -635,21 +632,25 @@ class YouTubeSource:
                 "budget": self.budget,
                 "searched": len(films),
                 "last_search": self._state.get("last_search"),
-                "suggestions": [
-                    {
-                        "channel_id": cid,
-                        "name": s["name"],
-                        "url": f"https://www.youtube.com/channel/{cid}",
-                        "films": [
-                            {"name": f["name"], "year": f["year"], "url": video_url(f["video"]["id"]),
-                             "title": f["video"]["title"], "minutes": f["video"].get("minutes")}
-                            for f in s["films"].values()
-                        ],
-                    }
-                    for cid, s in sorted(self._state.get("suggestions", {}).items(),
-                                         key=lambda x: -len(x[1]["films"]))
-                ],
+                "found_channels": self._found_channels(films),
+                "blocked": list(self._state.get("blocked", [])),
             }
+
+    @staticmethod
+    def _found_channels(films: dict) -> list[dict]:
+        """Films found by searching, by channel, most films first."""
+        channels: dict[str, dict] = {}
+        for key, record in films.items():
+            video = record.get("video")
+            if not video:
+                continue
+            channel = channels.setdefault(video["channel_id"], {
+                "channel_id": video["channel_id"], "name": video.get("channel", ""),
+                "url": f"https://www.youtube.com/channel/{video['channel_id']}", "films": []})
+            name, _, year = key.rpartition("|")
+            channel["films"].append({"key": key, "url": video_url(video["id"]), "title": video.get("title", ""),
+                                     "minutes": video.get("minutes"), "year": int(year) if year.isdigit() else None})
+        return sorted(channels.values(), key=lambda c: (-len(c["films"]), c["name"].lower()))
 
     # ------------------------------------------------------------- results
     def apply(
@@ -663,7 +664,7 @@ class YouTubeSource:
         with self._lock:
             matcher = self._matcher
             searched = {k: r["video"] for k, r in self._state.get("films", {}).items() if r.get("video")}
-            trusted = self.trusted_channel_ids()
+            blocked = self.blocked_ids()
         out = dict(results)
         for entry in entries:
             availability = results.get(entry.key)
@@ -671,7 +672,7 @@ class YouTubeSource:
                 continue
             titles = [entry.name, availability.title, extra_titles.get(entry.key)]
             video = matcher.find(titles, entry.year or availability.year)
-            if video is None and searched.get(entry.key, {}).get("channel_id") in trusted:
+            if video is None and entry.key in searched and searched[entry.key].get("channel_id") not in blocked:
                 video = searched[entry.key]
             if video is None:
                 continue

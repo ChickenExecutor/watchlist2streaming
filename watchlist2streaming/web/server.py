@@ -609,7 +609,7 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(app.store.list())
 
     def _youtube(self, method: str, action: str) -> None:
-        """Admins see what the YouTube search found and trust or ignore channels."""
+        """Admins see what the YouTube search found and can block channels with fake uploads."""
         jobs = self.app.jobs
         youtube = jobs.youtube
         if youtube is None:
@@ -621,18 +621,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(400, "No searches left today.")
             threading.Thread(target=jobs.search_youtube, name="w2s-youtube-search", daemon=True).start()
             return self._json({**youtube.status(), "searching": True})
-        if method != "POST" or action not in ("/trust", "/ignore", "/untrust"):
+        if method != "POST" or action not in ("/block", "/unblock", "/untrust"):
             return self._error(404, "Not found")
         channel_id = str(self._json_body().get("channel_id", ""))[:64]
         try:
             getattr(youtube, action[1:])(channel_id)
         except YouTubeError as exc:
             return self._error(400, str(exc))
-        if action != "/ignore":  # read the channel's films (or drop them), then update every profile
+        if action == "/untrust":  # its films go with the next scan
             threading.Thread(target=jobs.scan_youtube, name="w2s-youtube-scan", daemon=True).start()
-        if action == "/trust":
+        else:
             for profile in self.app.store.all():
-                jobs.enqueue(profile.id)  # the films found by searching show up right away
+                jobs.enqueue(profile.id)  # cached lookups: quick
         log.info("YouTube channel %s: %s", channel_id, action[1:])
         return self._json(youtube.status())
 

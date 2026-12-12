@@ -294,7 +294,7 @@ def entry(name, year):
     return WatchlistEntry(added=None, name=name, year=year, uri="")
 
 
-def test_search_finds_films_on_trusted_channels_and_suggests_others(tmp_path):
+def test_search_finds_films_on_any_channel_but_blocked_ones(tmp_path):
     session = FakeYouTube()
     now = [datetime(2026, 12, 12, 12, 0)]
     source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [{"channel_id": NETZKINO}],
@@ -306,14 +306,21 @@ def test_search_finds_films_on_trusted_channels_and_suggests_others(tmp_path):
         ("gone girl|2014", "Gone Girl", 2014, ["Gone Girl", "Gone Girl"]),
         ("heat|1995", "Heat", 1995, ["Heat"]),
     ])
-    assert found == []  # STUDIOCANAL isn't trusted here, the other channel never is on its own
+    assert found == ["a perfect world|1993", "gone girl|2014"]  # no admin needed
     searches = [c[1] for c in session.calls[calls:] if c[0] == "search"]
     assert searches[0]["q"] == '"A Perfect World"|"Perfect World"'  # English and German title in one search
     assert searches[0]["videoDuration"] == "long"
     status = source.status()
     assert status["searches_left"] == 0 and status["searched"] == 3
-    assert [(s["name"], [f["name"] for f in s["films"]]) for s in status["suggestions"]] == [
-        ("STUDIOCANAL Germany", ["A Perfect World"]), ("Filme ganz umsonst", ["Gone Girl"])]
+    assert [(c["name"], [f["key"] for f in c["films"]]) for c in status["found_channels"]] == [
+        ("Filme ganz umsonst", ["gone girl|2014"]), ("STUDIOCANAL Germany", ["a perfect world|1993"])]
+    films = {"a perfect world|1993": Availability(found=True, title="A Perfect World", year=1993),
+             "gone girl|2014": Availability(found=True, title="Gone Girl", year=2014)}
+    entries = [entry("A Perfect World", 1993), entry("Gone Girl", 2014)]
+    out = source.apply(entries, films)
+    assert out["a perfect world|1993"].offers[0].url.endswith("v=s1")
+    assert out["a perfect world|1993"].offers[0].quality == "STUDIOCANAL Germany"
+    assert out["gone girl|2014"].offers[0].url.endswith("v=s2")
 
     # nothing is searched again today, and not found ones only after three weeks
     calls = len(session.calls)
@@ -324,26 +331,17 @@ def test_search_finds_films_on_trusted_channels_and_suggests_others(tmp_path):
     now[0] += timedelta(days=21)
     assert source.wants_search("heat|1995")
 
-    # the admin trusts STUDIOCANAL: the film shows up now, the channel is scanned from now on
-    source.trust(STUDIOCANAL)
-    source.ignore(PIRATE)
-    assert source.status()["suggestions"] == []
-    assert {"channel_id": STUDIOCANAL, "name": "STUDIOCANAL Germany"} in source.sources and source.due()
-    films = {"a perfect world|1993": Availability(found=True, title="A Perfect World", year=1993),
-             "gone girl|2014": Availability(found=True, title="Gone Girl", year=2014)}
-    out = source.apply([entry("A Perfect World", 1993), entry("Gone Girl", 2014)], films)
-    assert out["a perfect world|1993"].offers[0].url.endswith("v=s1")
-    assert out["a perfect world|1993"].offers[0].quality == "STUDIOCANAL Germany"
-    assert out["gone girl|2014"].offers == []  # ignored channel
-    assert [s["removable"] for s in source.status()["sources"]] == [False, True]
-
-    # an ignored channel isn't suggested again
-    now[0] += timedelta(days=30)
-    source.search([("gone girl|2014", "Gone Girl", 2014, ["Gone Girl"])])
-    assert source.status()["suggestions"] == []
-
-    source.untrust(STUDIOCANAL)
-    assert source.apply([entry("A Perfect World", 1993)], films)["a perfect world|1993"].offers == []
+    # an admin blocks a channel with fake uploads: its films go and don't come back
+    with pytest.raises(youtube.YouTubeError):
+        source.block("UCnothing")
+    source.block(PIRATE)
+    assert source.apply(entries, films)["gone girl|2014"].offers == []
+    assert source.status()["blocked"] == [{"channel_id": PIRATE, "name": "Filme ganz umsonst"}]
+    assert source.wants_search("gone girl|2014") is False  # searched again only after three weeks
+    now[0] += timedelta(days=22)
+    assert source.search([("gone girl|2014", "Gone Girl", 2014, ["Gone Girl"])]) == []
+    source.unblock(PIRATE)
+    assert source.status()["blocked"] == []
 
 
 def test_search_stops_when_the_quota_is_used_up(tmp_path):
@@ -358,7 +356,6 @@ def test_weekly_scan_checks_films_found_by_searching(tmp_path):
     source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [{"channel_id": NETZKINO}], session=session)
     source.scan()
     source.search([("a perfect world|1993", "A Perfect World", 1993, ["Perfect World"])])
-    source.trust(STUDIOCANAL)
     del FakeYouTube.VIDEOS["s1"]  # taken down
     try:
         session.UPLOADS = {**FakeYouTube.UPLOADS, STUDIOCANAL: ["v8"]}
@@ -405,39 +402,34 @@ def test_refresh_jobs_search_films_nobody_can_watch(tmp_path):
     assert jobs.status(anna.id)["state"] == "queued"  # gets the YouTube offer
 
 
-def test_the_store_is_never_suggested_or_trusted(tmp_path):
-    (tmp_path / "youtube_state.json").write_text(json.dumps({
-        "suggestions": {"UCstore": {"name": "YouTube Movies", "films": {}}},
-        "films": {"heat|1995": {"checked": "2026-12-01T00:00:00", "video": {
-            "id": "h", "title": "Heat", "channel": "YouTube Filme & Serien", "channel_id": "UCstore"}}},
-    }), encoding="utf-8")
-    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [])
-    assert source.status()["suggestions"] == [] and source.status()["films"] == 0
-    with pytest.raises(youtube.YouTubeError):
-        source.trust("UClgRkhTL3_hImCAmdLfDE4g")
-
-
-def test_old_suggestions_of_reviews_are_dropped(tmp_path):
+def test_old_state_is_cleaned_up(tmp_path):
     review = {"id": "RA2NEbqsI4Y", "title": "The Hunger Games: Sunrise on the Reaping (2026) - Review!",
               "channel": "Film Talk", "channel_id": "UCtalk", "minutes": 65}
     film = {"id": "f", "title": "The Interview (Komödie, ganzer Film)", "channel": "Kino", "channel_id": "UCkino"}
+    store = {"id": "h", "title": "Heat", "channel": "YouTube Filme & Serien", "channel_id": "UCstore"}
+    blocked = {"id": "b", "title": "Drive | Ganzer Film", "channel": "Fake", "channel_id": "UCfake"}
     (tmp_path / "youtube_state.json").write_text(json.dumps({
-        "suggestions": {
+        "suggestions": {  # from when admins had to trust channels: they become finds
             "UCtalk": {"name": "Film Talk", "films": {"the hunger games: sunrise on the reaping|2026": {
                 "name": "The Hunger Games: Sunrise on the Reaping", "year": 2026, "video": review}}},
             "UCkino": {"name": "Kino", "films": {"the interview|2014": {
                 "name": "The Interview", "year": 2014, "video": film}}},
+            "UCstore": {"name": "YouTube Movies", "films": {"heat|1995": {"name": "Heat", "year": 1995, "video": store}}},
+            "UCfake": {"name": "Fake", "films": {"drive|2011": {"name": "Drive", "year": 2011, "video": blocked}}},
         },
-        "films": {"the interview|2014": {"checked": "2026-12-01T00:00:00", "video": film},
-                  "the hunger games: sunrise on the reaping|2026": {"checked": "2026-12-01T00:00:00", "video": review}},
+        "ignored": ["UCfake"],
     }), encoding="utf-8")
     source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [])
-    assert [s["name"] for s in source.status()["suggestions"]] == ["Kino"]
-    films = json.loads((tmp_path / "youtube_state.json").read_text())["films"]
-    assert films["the interview|2014"]["video"] and not films["the hunger games: sunrise on the reaping|2026"]["video"]
+    status = source.status()
+    assert [c["name"] for c in status["found_channels"]] == ["Kino"]
+    assert status["blocked"] == [{"channel_id": "UCfake", "name": "UCfake"}]
+    state = json.loads((tmp_path / "youtube_state.json").read_text())
+    assert "suggestions" not in state and "ignored" not in state
+    with pytest.raises(youtube.YouTubeError):
+        source.block("UClgRkhTL3_hImCAmdLfDE4g")
 
 
-def test_admins_trust_or_ignore_suggested_channels(tmp_path):
+def test_admins_see_search_finds_and_block_channels(tmp_path):
     import requests
 
     from .test_web import start
@@ -460,15 +452,14 @@ def test_admins_trust_or_ignore_suggested_channels(tmp_path):
 
         assert ben.get(base + "/api/profiles/ben/admin/YouTube").status_code == 403
         status = anna.get(a_url).json()
-        assert status["enabled"] and status["suggestions"][0]["channel_id"] == STUDIOCANAL
-        assert status["suggestions"][0]["films"][0]["url"] == "https://www.youtube.com/watch?v=s1"
-        assert anna.post(a_url + "/trust", json={"channel_id": "UCnothing"}).status_code == 400
-        status = anna.post(a_url + "/trust", json={"channel_id": STUDIOCANAL}).json()
-        assert status["suggestions"] == [] and status["sources"][-1]["removable"]
-        status = anna.post(a_url + "/untrust", json={"channel_id": STUDIOCANAL}).json()
-        assert len(status["sources"]) == 1
+        assert status["enabled"] and status["found_channels"][0]["channel_id"] == STUDIOCANAL
+        assert status["found_channels"][0]["films"][0]["url"] == "https://www.youtube.com/watch?v=s1"
         assert status["last_search"]["searched"] == 1 and status["last_search"]["waiting"] == 0
+        assert anna.post(a_url + "/block", json={"channel_id": "UCnothing"}).status_code == 400
+        status = anna.post(a_url + "/block", json={"channel_id": STUDIOCANAL}).json()
+        assert status["found_channels"] == [] and status["blocked"][0]["name"] == "STUDIOCANAL Germany"
+        assert anna.post(a_url + "/unblock", json={"channel_id": STUDIOCANAL}).json()["blocked"] == []
+        assert anna.post(a_url + "/trust", json={"channel_id": STUDIOCANAL}).status_code == 404
         assert anna.post(a_url + "/search", json={}).json()["searching"]
-        assert anna.post(a_url + "/bogus", json={}).status_code == 404
     finally:
         server.shutdown()

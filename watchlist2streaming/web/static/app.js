@@ -590,7 +590,8 @@ function render() {
         : state.tab === "swipe" ? (state.night ? nightView(subs) : swipeView(visible, subs))
           : servicesView(subs));
   }
-  body.push(h("footer", {}, t("footer")));
+  const youtube = allFilms().some((f) => (f.availability?.offers || []).some((o) => o.provider === YOUTUBE));
+  body.push(h("footer", {}, youtube ? h("p", {}, "⚠️ " + t("yt_disclaimer")) : null, t("footer")));
   mount(h("div", { class: "wrap" }, body));
   renderStatus();
 }
@@ -740,10 +741,14 @@ function offerChips(offers, subs) {
   return out;
 }
 
+const YOUTUBE = "YouTube";
+
 function offerChip(offer, mine) {
-  const label = offer.provider + (offer.price !== null && offer.price !== undefined ? " · " + priceLabel(offer) : "");
+  const youtube = offer.provider === YOUTUBE;
+  const label = offer.provider + (offer.price !== null && offer.price !== undefined ? " · " + priceLabel(offer) : "") +
+    (youtube ? " ⚠️" : "");
   const tooltip = t("offer_on", { type: t("offer_" + offer.type), provider: offer.provider }) +
-    (offer.quality ? ` (${offer.quality})` : "");
+    (offer.quality ? ` (${offer.quality})` : "") + (youtube ? "\n" + t("yt_disclaimer") : "");
   const children = [offer.logo ? h("img", { src: offer.logo, alt: "", loading: "lazy" }) : null, h("span", {}, label)];
   const cls = "offer" + (mine ? " mine" : "");
   return offer.url && safeUrl(offer.url)
@@ -1441,6 +1446,8 @@ function youtubeAdmin(p) {
     try {
       draw(await api("POST", base + action, { channel_id: channelId }));
       if (done) toast(done);
+      // the films are updated in the background: show them when that's done
+      watchStatus(await api("GET", `/profiles/${p.id}/status`));
     } catch (e) {
       toast(e.message);
     }
@@ -1476,19 +1483,25 @@ function youtubeAdmin(p) {
           class: "inline-btn", title: t("yt_untrust"),
           onclick: () => confirm(t("yt_untrust_confirm", { name: x.name })) && run("/untrust", x.id),
         }, "🗑") : null))),
-      h("label", { class: "title" }, t("yt_suggestions")),
-      s.suggestions.length
-        ? h("div", {}, h("p", { class: "note" }, t("yt_suggestions_note")),
-          s.suggestions.map((x) => h("div", { class: "yt-suggestion" },
-            h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.name),
-            h("ul", {}, x.films.map((f) => h("li", {},
-              h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer", title: f.title },
-                `${f.name} (${f.year || "?"})`),
-              f.minutes ? h("small", {}, ` · ${f.title} · ${Math.floor(f.minutes / 60)}:${String(f.minutes % 60).padStart(2, "0")} h`) : null))),
-            h("div", { class: "row-buttons" },
-              h("button", { class: "primary", onclick: () => run("/trust", x.channel_id, t("yt_trusted", { name: x.name })) }, t("yt_trust")),
-              h("button", { onclick: () => run("/ignore", x.channel_id) }, t("yt_ignore"))))))
-        : h("p", { class: "note" }, t("yt_no_suggestions")));
+      h("label", { class: "title" }, t("yt_found_title")),
+      h("p", { class: "note" }, "⚠️ " + t("yt_disclaimer") + " " + t("yt_found_note")),
+      s.found_channels.length
+        ? h("div", {}, s.found_channels.map((x) => h("details", { class: "yt-suggestion" },
+          h("summary", {}, `${x.name} (${x.films.length})`),
+          h("ul", {}, x.films.map((f) => h("li", {},
+            h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer" }, f.title || f.url),
+            f.minutes ? h("small", {}, ` · ${Math.floor(f.minutes / 60)}:${String(f.minutes % 60).padStart(2, "0")} h`) : null))),
+          h("div", { class: "row-buttons" },
+            h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, t("yt_open_channel")),
+            h("button", {
+              class: "danger",
+              onclick: () => confirm(t("yt_block_confirm", { name: x.name })) && run("/block", x.channel_id),
+            }, t("yt_block"))))))
+        : h("p", { class: "note" }, t("yt_nothing_found")),
+      s.blocked.length ? h("label", { class: "title" }, t("yt_blocked_title")) : "",
+      h("div", {}, s.blocked.map((x) => h("div", { class: "list-row" },
+        h("span", {}, x.name),
+        h("button", { class: "inline-btn", onclick: () => run("/unblock", x.channel_id) }, t("yt_unblock"))))));
   };
   api("GET", base).then(draw).catch(() => {});
   return box;
