@@ -27,6 +27,7 @@ from typing import Any
 
 from .. import backends, letterboxd
 from ..cache import AvailabilityCache
+from ..countries import COUNTRIES
 from ..i18n import LANGUAGES, RTL_LANGUAGES, STRINGS
 from ..watchlist import WatchlistError
 from ..ratings import RatingCache, film_url
@@ -53,7 +54,7 @@ COOKIE = "w2s_auth"
 PROFILE_COOKIE_DAYS = 90
 SETTABLE = {
     "subscriptions", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size",
-    "simplify_services", "show_ratings",
+    "simplify_services", "show_ratings", "country",
 }
 
 
@@ -133,6 +134,7 @@ class App:
             self.data_dir / "nights.json", self.store, ratings=self.jobs.ratings, wants_ratings=wants_ratings,
             on_lists_changed=self.refresh_if_needed,
             youtube_on=lambda: self.jobs.youtube is not None and self.jobs.youtube.enabled,
+            offers_in=self.jobs.offers_in,
         )
 
     def refresh_if_needed(self, profile_id: str) -> None:
@@ -190,6 +192,7 @@ class App:
             "auth_required": bool(self.password),
             "authenticated": authenticated,
             "languages": LANGUAGES,
+            "countries": list(COUNTRIES),
             "rtl_languages": sorted(RTL_LANGUAGES),
             "backends": available,
             "all_backends": list(backends.BACKEND_IDS),
@@ -333,6 +336,8 @@ class App:
                 raise ProfileError("Unknown data source")
             elif key == "language" and value not in LANGUAGES:
                 raise ProfileError("Unknown language")
+            elif key == "country" and value not in COUNTRIES:
+                raise ProfileError("Unknown country")
             elif key == "letterboxd_user":
                 value = str(value).strip().lstrip("@")
                 if value and not re.match(r"^[A-Za-z0-9_]{1,40}$", value):
@@ -629,9 +634,11 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=jobs.search_youtube, name="w2s-youtube-search", daemon=True).start()
             return self._json({**status(), "searching": True})
         if method == "POST" and action == "/searchfilm":  # one waiting film, right away
-            key = str(self._json_body().get("key", ""))[:300]
+            body = self._json_body()
+            key = str(body.get("key", ""))[:300]
+            country = body.get("country") if body.get("country") in COUNTRIES else None
             try:
-                found = jobs.search_youtube_film(key)
+                found = jobs.search_youtube_film(key, country)
             except (ValueError, YouTubeError) as exc:
                 return self._error(400, str(exc))
             log.info("YouTube search for %s: %s", key, "found" if found else "not found")

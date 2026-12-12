@@ -1,7 +1,7 @@
 # watchlist2streaming 
 
 Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every film, which services in
-**Germany** let you stream it with a subscription, watch it free, rent it or buy it.
+**Germany** (or another country: the Pi version lets each profile choose) let you stream it with a subscription, watch it free, rent it or buy it.
 
 - **Watchlist sync from letterboxd.com**: enter your username and click *Sync*. The app re-syncs
   by itself when the last sync is older than 12 hours. The CSV upload stays available as a fallback.

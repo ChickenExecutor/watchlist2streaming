@@ -679,6 +679,19 @@ function filterPanel() {
       t("reset_filters"))));
 }
 
+/** A country's name in the page's language ("DE" -> "Deutschland"). */
+function countryName(code) {
+  try {
+    return new Intl.DisplayNames([intlLocale(), "en"], { type: "region" }).of(code) || code;
+  } catch {
+    return code;
+  }
+}
+
+function myCountry() {
+  return state.profile?.settings?.country || "DE";
+}
+
 function select(options, value, label, onChange) {
   return h("select", { onchange: (e) => onChange(e.target.value) },
     options.map((o) => h("option", { value: o, selected: String(o) === String(value) }, label(o))));
@@ -710,7 +723,7 @@ function card(film, offers, subs) {
   if (!a) body.push(h("div", { class: "caption" }, t("pending")));
   else if (a.error) body.push(h("div", { class: "caption" }, t("lookup_failed")));
   else if (!a.found) body.push(h("div", { class: "caption" }, t("not_found")));
-  else if (!a.offers.length) body.push(h("div", { class: "caption" }, t("not_available")));
+  else if (!a.offers.length) body.push(h("div", { class: "caption" }, t("not_available", { country: countryName(myCountry()) })));
 
   body.push(...offerChips(offers, subs));
   const hidden = (a?.offers?.length || 0) - offers.length;
@@ -1280,6 +1293,7 @@ function nightLobby() {
     flag("free", t("night_opt_free")),
     lobby.youtube_on ? flag("youtube", "⚠️ " + t("night_opt_youtube")) : null,
     flag("rent_buy", t("night_opt_rent_buy")),
+    lobby.country ? h("p", { class: "note" }, "📍 " + t("night_country", { country: countryName(lobby.country) })) : null,
     h("p", { class: "lobby-count" }, t("night_deck_count", { count: v.total })),
     host ? h("button", { class: "primary", disabled: !v.total, onclick: nightStart }, t("night_begin")) : null);
 }
@@ -1477,7 +1491,7 @@ function youtubeAdmin(p) {
     button.disabled = true;
     button.textContent = "…";
     try {
-      const s = await api("POST", base + "/searchfilm", { key: film.key });
+      const s = await api("POST", base + "/searchfilm", { key: film.key, country: film.country });
       toast(t(s.found ? "yt_film_found" : "yt_film_not_found", { title: film.title }));
       draw(s);
       if (s.found) watchStatus(await api("GET", `/profiles/${p.id}/status`));
@@ -1579,7 +1593,7 @@ function waitingList(s, searchFilm, ui) {
       return h("li", { class: "yt-waiting" },
         h("span", {}, f.title + (f.year ? ` (${f.year})` : ""),
           h("small", {}, " · " + (f.searched ? t("yt_searched_on", { date: formatDate(f.searched) }) : t("yt_never_searched")) +
-            " · " + f.profiles.join(", "))),
+            " · " + f.profiles.join(", ") + (f.country ? " · " + countryName(f.country) : ""))),
         button);
     })),
     waiting.length > shown.length ? h("p", { class: "note" }, t("yt_waiting_more", { count: waiting.length - shown.length })) : "");
@@ -1739,7 +1753,11 @@ function settingsContent(redraw, close) {
           return h("option", { value: b, selected: b === s.backend, disabled: !usable },
             t("backend_" + b) + (usable ? "" : " – " + t("backend_unavailable")));
         })),
-      state.config.backends.includes("tmdb") ? null : h("p", { class: "note" }, t("tmdb_not_configured"))));
+      state.config.backends.includes("tmdb") ? null : h("p", { class: "note" }, t("tmdb_not_configured"))),
+    h("label", {}, h("span", { class: "note" }, t("country")),
+      select([...(state.config.countries || ["DE"])].sort((a, b) => countryName(a).localeCompare(countryName(b))),
+        myCountry(), countryName, (v) => save({ country: v })),
+      h("p", { class: "note" }, t("country_help"))));
 
   // subscriptions
   const subs = mySubs();

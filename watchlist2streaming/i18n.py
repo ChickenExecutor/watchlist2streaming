@@ -173,7 +173,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "included_in": "✅ Included in {services}",
         "lookup_failed": "⚠️ Lookup failed",
         "not_found": "❔ Not found in the database",
-        "not_available": "Not available in Germany right now",
+        "not_available": "Not available right now ({country})",
         "hidden_offers": "+{count} offer(s) hidden by filters",
         # table
         "col_title": "Title",
@@ -344,6 +344,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_beyond_confirm": "Today's {budget} searches are used up. Search anyway? It uses YouTube's reserve (about {left} more searches possible today).",
         "yt_extra_status": "Extra searches by admins today: {count} · about {left} more possible",
         "yt_quota_exhausted": "YouTube's quota for today is used up. Searching continues after 9:00 (CET).",
+        "country": "📍 Location",
+        "country_help": "Streaming offers, prices and free films on YouTube are for this country.",
+        "night_country": "Offers for {country} (the host's location).",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -495,7 +498,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "included_in": "✅ Enthalten in {services}",
         "lookup_failed": "⚠️ Abfrage fehlgeschlagen",
         "not_found": "❔ Nicht in der Datenbank gefunden",
-        "not_available": "Derzeit in Deutschland nicht verfügbar",
+        "not_available": "Derzeit nicht verfügbar ({country})",
         "hidden_offers": "+{count} Angebot(e) durch Filter ausgeblendet",
         "col_title": "Titel",
         "col_year": "Jahr",
@@ -664,6 +667,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_beyond_confirm": "Die {budget} Suchen von heute sind aufgebraucht. Trotzdem suchen? Das nutzt die Reserve von YouTube (heute noch etwa {left} Suchen möglich).",
         "yt_extra_status": "Zusätzliche Suchen durch Admins heute: {count} · noch etwa {left} möglich",
         "yt_quota_exhausted": "Das YouTube-Kontingent für heute ist aufgebraucht. Die Suche geht nach 9:00 Uhr (MEZ) weiter.",
+        "country": "📍 Standort",
+        "country_help": "Streaming-Angebote, Preise und kostenlose Filme auf YouTube gelten für dieses Land.",
+        "night_country": "Angebote für {country} (Standort des Gastgebers).",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

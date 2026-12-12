@@ -15,6 +15,7 @@ class Settings:
     last_sync: str = ""  # ISO timestamp of the last successful Letterboxd sync
     letterboxd_tos_ack: bool = False  # user acknowledged the Terms of Use warning for syncing
     language: str = "en"
+    country: str = "DE"  # where streaming offers are looked up
     page_size: int = 24  # films per page in the card view; 0 = all
     simplify_services: bool = False  # group channels/ad tiers, see grouping.py
     show_ratings: bool = True  # Letterboxd ratings (only fetched after letterboxd_tos_ack)

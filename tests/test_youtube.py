@@ -88,7 +88,7 @@ class FakeYouTube:
                 data["nextPageToken"] = nxt
             return FakeResponse(data)
         if endpoint == "search":
-            assert params["type"] == "video" and params["regionCode"] == "DE"
+            assert params["type"] == "video" and len(params["regionCode"]) == 2
             ids = [v for title, found in self.SEARCH.items() if f'"{title}"' in params["q"] for v in found]
             return FakeResponse({"items": [{"id": {"kind": "youtube#video", "videoId": v}} for v in ids]})
         if endpoint == "videos":
@@ -134,13 +134,19 @@ def test_matching():
     assert matcher.find(["", None], 2000) is None
 
 
-def test_scan_keeps_full_films_that_play_in_germany():
+def test_scan_keeps_full_films_and_where_they_play():
     session = FakeYouTube()
     videos = youtube.scan("yt-key", [{"handle": "netzkino", "name": "Netzkino"}, {"handle": "gone"}], session=session)
-    assert [v["id"] for v in videos] == ["v1", "v5", "v6"]  # no trailer, blocked, US-only or private videos
+    assert [v["id"] for v in videos] == ["v1", "v3", "v4", "v5", "v6"]  # no trailer or private videos
     assert videos[0] == {"id": "v1", "title": FakeYouTube.VIDEOS["v1"][0], "channel": "Netzkino",
                          "channel_id": NETZKINO, "minutes": 170}
+    assert videos[1]["regions"] == {"blocked": ["DE", "AT"]} and videos[2]["regions"] == {"allowed": ["US"]}
     assert [c[0] for c in session.calls] == ["channels", "playlistItems", "playlistItems", "videos", "channels"]
+    assert [v["id"] for v in videos if youtube.plays_in(v, "DE")] == ["v1", "v5", "v6"]
+    assert [v["id"] for v in videos if youtube.plays_in(v, "US")] == ["v1", "v3", "v4", "v5", "v6"]
+    assert [v["id"] for v in videos if youtube.plays_in(v, "AT")] == ["v1", "v5", "v6"]
+    in_germany = youtube.scan("yt-key", [{"handle": "netzkino"}], country="DE", session=FakeYouTube())
+    assert [v["id"] for v in in_germany] == ["v1", "v5", "v6"]
 
 
 def test_reviews_trailers_and_the_store_are_left_out():
@@ -188,7 +194,7 @@ def test_scan_errors_are_explained():
 def test_source_scans_weekly_and_adds_offers(tmp_path):
     source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [{"handle": "netzkino"}], session=FakeYouTube())
     assert source.due()
-    assert source.scan() == 3
+    assert source.scan() == 5  # also films that only play elsewhere
     assert not source.due()
     assert source.due(datetime.now() + timedelta(days=8))
     assert not youtube.YouTubeSource(tmp_path / "youtube.json", "", None).enabled
@@ -215,6 +221,16 @@ def test_source_scans_weekly_and_adds_offers(tmp_path):
     assert out[entries[2].key].offers == []  # 1998 remake only
     assert len(results[entries[0].key].offers) == 1  # the cached results are not changed
     assert len(reread.apply(entries, out)[entries[0].key].offers) == 2  # no second YouTube offer
+
+    # where the profile is: Se7en is blocked in Germany, Gone Girl plays in the US only
+    elsewhere = [WatchlistEntry(added=None, name="Se7en", year=1995, uri=""),
+                 WatchlistEntry(added=None, name="Gone Girl", year=2014, uri="")]
+    found = {e.key: Availability(found=True, title=e.name, year=e.year) for e in elsewhere}
+    def youtube_for(country):
+        return [k for k, a in reread.apply(elsewhere, found, country=country).items() if a.offers]
+    assert youtube_for("DE") == [] and youtube_for(None) == []
+    assert youtube_for("FR") == ["se7en|1995"]
+    assert youtube_for("US") == ["se7en|1995", "gone girl|2014"]
 
 
 class PlainBackend:
@@ -395,7 +411,7 @@ def test_refresh_jobs_search_films_nobody_can_watch(tmp_path):
     waiting = jobs.youtube_waiting()
     keys = [f["key"] for f in waiting]
     assert "gone girl|2014" in keys and "se7en|1995" not in keys and "the lighthouse|2019" not in keys
-    assert {"key": "gone girl|2014", "title": "Gone Girl", "year": 2014, "searched": None,
+    assert {"key": "gone girl|2014", "country": "DE", "title": "Gone Girl", "year": 2014, "searched": None,
             "profiles": ["Anna"]} in waiting
     assert jobs.search_youtube() == 1
     keys = {c[0] for c in searched}
@@ -577,3 +593,51 @@ def test_admins_can_search_one_waiting_film_right_away(tmp_path):
     assert source.extra_searches() == (1, 0) and source.searches_left() == 0
     with pytest.raises(ValueError, match="quota"):
         jobs.search_youtube_film("black swan|2010")
+
+
+def test_searches_are_per_country(tmp_path):
+    session = FakeYouTube()
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [], session=session)
+    # Perfect World (s1) plays everywhere: found for France, it counts in Germany too
+    assert source.search([("a perfect world|1993", "A Perfect World", 1993, ["Perfect World"], None, "FR")]) == [
+        "a perfect world|1993"]
+    search = [c[1] for c in session.calls if c[0] == "search"][-1]
+    assert search["regionCode"] == "FR" and search["relevanceLanguage"] == "fr"
+    assert not source.wants_search("a perfect world|1993", "DE")
+    films = {"a perfect world|1993": Availability(found=True, title="A Perfect World", year=1993)}
+    assert source.apply([entry("A Perfect World", 1993)], films, country="DE")["a perfect world|1993"].offers
+    state = json.loads((tmp_path / "youtube_state.json").read_text())
+    assert list(state["films"]) == ["FR::a perfect world|1993"]
+    assert source.status()["found_channels"][0]["films"][0]["country"] == "FR"
+
+    # not found in Austria: Germany still gets its own search
+    assert source.search([("heat|1995", "Heat", 1995, ["Heat"], None, "AT")]) == []
+    assert not source.wants_search("heat|1995", "AT") and source.wants_search("heat|1995", "DE")
+    assert source.last_searched("heat|1995", "AT") and source.last_searched("heat|1995") is None
+
+    # a video that only plays in the US is only shown there
+    us_only = {"id": "u", "title": "Gone Girl | Ganzer Film", "channel": "X", "channel_id": "UCx", "minutes": 149,
+               "regions": {"allowed": ["US"]}}
+    source._state["films"]["US::gone girl|2014"] = {"checked": "2026-12-12T00:00:00", "video": us_only}
+    gone = {"gone girl|2014": Availability(found=True, title="Gone Girl", year=2014)}
+    assert source.apply([entry("Gone Girl", 2014)], gone, country="US")["gone girl|2014"].offers
+    assert source.apply([entry("Gone Girl", 2014)], gone, country="DE")["gone girl|2014"].offers == []
+    assert source.wants_search("gone girl|2014", "DE") and not source.wants_search("gone girl|2014", "US")
+
+
+def test_old_scans_and_finds_count_for_germany_only_until_scanned_again(tmp_path):
+    path = tmp_path / "youtube.json"
+    path.write_text(json.dumps({"scanned": datetime.now().isoformat(), "channels": ["netzkino"], "videos": [
+        {"id": "v1", "title": "Heat | Ganzer Film", "channel": "Netzkino", "channel_id": NETZKINO, "minutes": 170},
+    ]}), encoding="utf-8")
+    (tmp_path / "youtube_state.json").write_text(json.dumps({"films": {"gone girl|2014": {
+        "checked": "2026-12-01T00:00:00",
+        "video": {"id": "s2", "title": "Gone Girl | Ganzer Film", "channel": "X", "channel_id": "UCx", "minutes": 149},
+    }}}), encoding="utf-8")
+    source = youtube.YouTubeSource(path, "yt-key", [{"handle": "netzkino"}])
+    assert source.due()  # scanned for Germany only
+    films = {"heat|1995": Availability(found=True, title="Heat", year=1995),
+             "gone girl|2014": Availability(found=True, title="Gone Girl", year=2014)}
+    entries = [entry("Heat", 1995), entry("Gone Girl", 2014)]
+    assert all(a.offers for a in source.apply(entries, films, country="DE").values())
+    assert not any(a.offers for a in source.apply(entries, films, country="FR").values())

@@ -283,10 +283,13 @@ class Profile:
         data = _read_json(self.results_path, {})
         return data if isinstance(data, dict) else {}
 
-    def save_results(self, backend: str, language: str, results: dict[str, Availability]) -> None:
+    def save_results(
+        self, backend: str, language: str, results: dict[str, Availability], country: str = "DE"
+    ) -> None:
         payload = {
             "backend": backend,
             "language": language,
+            "country": country,
             "refreshed_at": datetime.now().isoformat(timespec="seconds"),
             "films": {key: a.to_dict() for key, a in results.items()},
         }

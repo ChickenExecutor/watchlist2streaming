@@ -59,6 +59,13 @@ Edit `/etc/watchlist2streaming.env` (`sudo nano /etc/watchlist2streaming.env`), 
 Data lives in `data-lite/` inside the repository folder: one folder per profile (watchlist,
 other Letterboxd lists, saved swipe results) plus a shared cache, so a film on several watchlists is only looked up once.
 
+### Location
+
+Every profile picks its country under **Settings → 📍 Location** (Germany by default): streaming
+offers, prices and free YouTube films are then for that country. Changing it looks the films up
+again. A movie night uses the host's location; films of guests from elsewhere are looked up there
+for the night.
+
 ### Free films on YouTube
 
 Film distributors put whole films on their own YouTube channels for free (with ads), in Germany for
@@ -66,9 +73,11 @@ example Netzkino and STUDIOCANAL. With a YouTube Data API key the Pi finds them 
 them with a *YouTube* offer under *Free with ads*:
 
 - **Channels:** once a week (and right after the first start or a change of the list) it reads all
-  uploads of the configured channels and keeps the full-length videos that play in Germany.
+  uploads of the configured channels and keeps the full-length videos, with the countries they play
+  in: a profile only gets the ones that play in its location.
 - **Search:** films that no profile can watch with its subscriptions or for free (also films only to
-  rent or buy) are searched for by their German and English title, up to 90 searches a day. A film
+  rent or buy) are searched for in the profile's location, by the title in that country's language
+  and in English, up to 90 searches a day (for all locations together). A film
   that isn't found is searched again after three weeks. Finds from any channel are shown right
   away, except YouTube's own film store (those films cost money), reviews, trailers and similar.
 
@@ -88,8 +97,8 @@ Everyone can also press **🚩 Fake** next to a YouTube link: a channel the sear
 blocked for all profiles; on a channel read every week (Netzkino, STUDIOCANAL) only that video is
 hidden. Admins see who did it and can unblock the channel or show the video again.
 
-Video titles are compared with the film's German and original title, whatever language a profile
-uses. Matching goes by title and year, so a rare wrong match is possible.
+Video titles are compared with the film's title in the location's language and its original
+title, whatever language a profile uses. Matching goes by title and year, so a rare wrong match is possible.
 
 1. In the [Google Cloud Console](https://console.cloud.google.com/) create a project, enable the
    *YouTube Data API v3* and create an API key (restrict it to that API).

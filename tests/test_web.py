@@ -30,12 +30,18 @@ class FakeBackend:
         return Availability(found=True, title=title, year=year, offers=offers)
 
 
+def _backend(cls, language, country):
+    made = cls(language)
+    made.country = country  # where offers are looked up
+    return made
+
+
 def start(tmp_path, password="", with_ratings=False, backend=None):
     store = ProfileStore(tmp_path)
     jobs = JobRunner(
         store,
         AvailabilityCache(tmp_path / "cache.json"),
-        lambda *a, language="en", **k: (backend or FakeBackend)(language),
+        lambda *a, language="en", country="DE", **k: _backend(backend or FakeBackend, language, country),
         refresh_hour=None,
         ratings=ratings.RatingCache(tmp_path / "ratings.json") if with_ratings else None,
     )
@@ -884,3 +890,43 @@ def test_import_lists_from_letterboxd_export(web):
     assert again[0]["id"] == imported[0]["id"] and again[0]["count"] == 2
     kinds = [m["kind"] for m in session.get(url).json()["lists"]]
     assert kinds == ["watchlist", "import", "import"]
+
+
+class CountryBackend(FakeBackend):
+    """Heat is on MUBI in Germany and on Netflix in France; other films aren't anywhere."""
+
+    def lookup(self, title, year):
+        offers = {("Heat", "DE"): [Offer("MUBI", "flatrate")], ("Heat", "FR"): [Offer("Netflix", "flatrate")]}
+        return Availability(found=True, title=title, year=year, offers=offers.get((title, self.country), []))
+
+
+def test_profiles_choose_their_country_and_movie_nights_use_the_hosts(tmp_path):
+    server, anna, base = start(tmp_path, backend=CountryBackend)
+    ben = requests.Session()
+    ben.trust_env = False
+    try:
+        a_url, b_url = base + "/api/profiles/anna", base + "/api/profiles/ben"
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        assert "FR" in anna.get(base + "/api/config").json()["countries"]
+        heat = "Date,Name,Year,Letterboxd URI\n2024-01-01,Heat,1995,https://boxd.it/heat\n".encode()
+        ben.post(b_url + "/watchlist", data=heat)
+        wait_idle(ben, b_url)
+        assert ben.get(b_url).json()["settings"]["country"] == "DE"  # the default
+        assert ben.put(b_url + "/settings", json={"country": "XX"}).status_code == 400
+        assert ben.put(b_url + "/settings", json={"country": "FR", "subscriptions": ["MUBI"]}).json()["country"] == "FR"
+        wait_idle(ben, b_url)
+        offers = ben.get(b_url).json()["films"][0]["availability"]["offers"]
+        assert [o["provider"] for o in offers] == ["Netflix"]  # looked up again, for France
+
+        # Anna hosts in Germany: Ben's Heat counts with his MUBI there
+        code = anna.post(a_url + "/night", json={}).json()["code"]
+        view = ben.post(b_url + "/night", json={"code": code}).json()
+        assert view["lobby"]["country"] == "DE"
+        assert view["total"] == 1
+        started = anna.post(a_url + f"/night/{code}/start").json()
+        assert [o["provider"] for o in started["films"]["heat|1995"]["availability"]["offers"]] == ["MUBI"]
+        # Ben's own page stays French
+        assert [o["provider"] for o in ben.get(b_url).json()["films"][0]["availability"]["offers"]] == ["Netflix"]
+    finally:
+        server.shutdown()

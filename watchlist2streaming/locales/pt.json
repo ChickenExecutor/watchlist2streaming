@@ -115,7 +115,7 @@
 "included_in": "✅ Incluído em {services}",
 "lookup_failed": "⚠️ Falha na busca",
 "not_found": "❔ Não encontrado no banco de dados",
-"not_available": "Indisponível na Alemanha no momento",
+"not_available": "Indisponível no momento ({country})",
 "hidden_offers": "+{count} oferta(s) ocultas pelos filtros",
 "col_title": "Título",
 "col_year": "Ano",
@@ -271,5 +271,8 @@
 "yt_beyond_confirm": "As {budget} pesquisas de hoje esgotaram-se. Pesquisar mesmo assim? Usa a reserva do YouTube (hoje ainda são possíveis cerca de {left} pesquisas).",
 "yt_extra_status": "Pesquisas extra de administradores hoje: {count} · mais cerca de {left} possíveis",
 "yt_quota_exhausted": "A quota do YouTube de hoje esgotou-se. A pesquisa continua após as 9:00 (CET).",
+"country": "📍 País",
+"country_help": "As ofertas de streaming, os preços e os filmes grátis no YouTube são deste país.",
+"night_country": "Ofertas para {country} (país do anfitrião).",
 "date_format": "%d/%m/%Y %H:%M"
 }

@@ -115,7 +115,7 @@
 "included_in": "✅ Inbegrepen bij {services}",
 "lookup_failed": "⚠️ Opzoeken mislukt",
 "not_found": "❔ Niet gevonden in de database",
-"not_available": "Momenteel niet beschikbaar in Duitsland",
+"not_available": "Momenteel niet beschikbaar ({country})",
 "hidden_offers": "+{count} aanbod verborgen door filters",
 "col_title": "Titel",
 "col_year": "Jaar",
@@ -271,5 +271,8 @@
 "yt_beyond_confirm": "De {budget} zoekopdrachten van vandaag zijn op. Toch zoeken? Dit gebruikt de reserve van YouTube (vandaag nog ongeveer {left} zoekopdrachten mogelijk).",
 "yt_extra_status": "Extra zoekopdrachten door admins vandaag: {count} · nog ongeveer {left} mogelijk",
 "yt_quota_exhausted": "Het YouTube-quotum voor vandaag is op. Het zoeken gaat na 9:00 uur (CET) verder.",
+"country": "📍 Land",
+"country_help": "Streamingaanbod, prijzen en gratis films op YouTube gelden voor dit land.",
+"night_country": "Aanbod voor {country} (land van de gastheer).",
 "date_format": "%d-%m-%Y %H:%M"
 }

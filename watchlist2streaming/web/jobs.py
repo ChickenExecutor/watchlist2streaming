@@ -18,6 +18,7 @@ from .. import letterboxd
 from ..backends import backend_language
 from ..backends.base import Backend
 from ..cache import AvailabilityCache
+from ..countries import COUNTRIES, DEFAULT_COUNTRY, country_language
 from ..ratings import RatingCache, fetch_ratings, film_url
 from ..grouping import subscribed
 from ..service import lookup_all
@@ -124,47 +125,49 @@ class JobRunner:
     def search_youtube(self) -> int:
         """Search YouTube for films no profile can watch with its subscriptions or for free.
 
-        Returns how many were found; their profiles get the YouTube offer right away.
+        Each film in the country of the profiles that have it. Returns how many were found;
+        their profiles get the YouTube offer right away.
         """
         youtube = self.youtube
         if youtube is None or not youtube.enabled or youtube.searches_left() <= 0:
             return 0
         candidates, owners = self._youtube_candidates()
-        waiting = sum(1 for key in candidates if youtube.wants_search(key))
+        waiting = sum(1 for (country, key) in candidates if youtube.wants_search(key, country))
         if not waiting:
             return 0
         log.info("YouTube search: %d film(s) nobody can watch, %d to search, %d searches left today",
                  len(candidates), waiting, youtube.searches_left())
         found = youtube.search(candidates.values())
-        for profile_id in {pid for key in found for pid in owners.get(key, ())}:
+        for profile_id in {pid for (country, key), pids in owners.items() if key in found for pid in pids}:
             self.enqueue(profile_id)  # cached lookups: quick
         return len(found)
 
-    def _youtube_candidates(self, only: str | None = None):
-        """Films to search on YouTube: ({key: (key, name, year, titles, runtime)}, {key: owner profile ids})."""
+    def _youtube_candidates(self, only: tuple[str, str] | None = None):
+        """Films to search on YouTube, by (country, key):
+
+        ({(country, key): (key, name, year, titles, runtime, country)}, {(country, key): owner profile ids}).
+        """
         youtube = self.youtube
-        candidates: dict[str, tuple[str, str, int | None, list]] = {}
-        owners: dict[str, set[str]] = {}
+        candidates: dict[tuple[str, str], tuple] = {}
+        owners: dict[tuple[str, str], set[str]] = {}
         for profile, settings, stored, missing in self._films_nobody_can_watch():
-            for entry in missing:
-                if only is not None and entry.key != only:
-                    continue
-                owners.setdefault(entry.key, set()).add(profile.id)
+            country = profile_country(settings)
+            missing = [e for e in missing if only is None or (country, e.key) == only]
             if not missing:
                 continue
-            german = self._country_titles(effective_backend(settings, bool(self.tmdb_key)), settings.language,
-                                          [e for e in missing if youtube.wants_search(e.key)
-                                           and (only is None or e.key == only)])
             for entry in missing:
-                if only is not None and entry.key != only:
-                    continue
-                titles = [entry.name, stored[entry.key].get("title"), german.get(entry.key)]
-                if entry.key in candidates:
-                    titles = candidates[entry.key][3] + titles
-                candidates[entry.key] = (entry.key, entry.name, entry.year, titles, stored[entry.key].get("runtime"))
+                owners.setdefault((country, entry.key), set()).add(profile.id)
+            local = self._country_titles(effective_backend(settings, bool(self.tmdb_key)), settings.language,
+                                         [e for e in missing if youtube.wants_search(e.key, country)], country)
+            for entry in missing:
+                titles = [entry.name, stored[entry.key].get("title"), local.get(entry.key)]
+                if (country, entry.key) in candidates:
+                    titles = candidates[(country, entry.key)][3] + titles
+                candidates[(country, entry.key)] = (
+                    entry.key, entry.name, entry.year, titles, stored[entry.key].get("runtime"), country)
         return candidates, owners
 
-    def search_youtube_film(self, key: str) -> bool:
+    def search_youtube_film(self, key: str, country: str | None = None) -> bool:
         """Search one waiting film right away (an admin asked); True if it was found. Raises ValueError.
 
         Also beyond the daily budget: then only YouTube's own quota stops it.
@@ -174,15 +177,16 @@ class JobRunner:
             raise ValueError("YouTube is off.")
         if youtube.quota_exhausted():
             raise ValueError("YouTube's quota for today is used up.")
-        candidates, owners = self._youtube_candidates(only=key)
-        if key not in candidates or not youtube.wants_search(key):
+        country = country or youtube.country
+        candidates, owners = self._youtube_candidates(only=(country, key))
+        if (country, key) not in candidates or not youtube.wants_search(key, country):
             raise ValueError("This film isn't waiting to be searched.")
         found = youtube.search(candidates.values(), beyond_budget=True)
         if not found and youtube.quota_exhausted():
             raise ValueError("YouTube's quota for today is used up.")
-        if not found and youtube.wants_search(key):  # the search itself failed (see the log)
+        if not found and youtube.wants_search(key, country):  # the search itself failed (see the log)
             raise ValueError("The YouTube search failed, try again later.")
-        for profile_id in owners.get(key, ()) if found else ():
+        for profile_id in owners.get((country, key), ()) if found else ():
             self.enqueue(profile_id)  # cached lookups: quick
         return bool(found)
 
@@ -213,14 +217,16 @@ class JobRunner:
         youtube = self.youtube
         if youtube is None:
             return []
-        films: dict[str, dict] = {}
-        for profile, _settings, stored, missing in self._films_nobody_can_watch():
+        films: dict[tuple[str, str], dict] = {}
+        for profile, settings, stored, missing in self._films_nobody_can_watch():
+            country = profile_country(settings)
             for entry in missing:
-                if not youtube.wants_search(entry.key):
+                if not youtube.wants_search(entry.key, country):
                     continue
-                film = films.setdefault(entry.key, {
-                    "key": entry.key, "title": stored[entry.key].get("title") or entry.name, "year": entry.year,
-                    "searched": youtube.last_searched(entry.key), "profiles": []})
+                film = films.setdefault((country, entry.key), {
+                    "key": entry.key, "country": country,
+                    "title": stored[entry.key].get("title") or entry.name, "year": entry.year,
+                    "searched": youtube.last_searched(entry.key, country), "profiles": []})
                 film["profiles"].append(profile.name)
         return sorted(films.values(), key=lambda f: (f["searched"] or "", f["title"].lower()))
 
@@ -288,9 +294,8 @@ class JobRunner:
 
         try:
             used = effective_backend(settings, bool(self.tmdb_key))
-            backend = self.make_backend(
-                used, tmdb_key=self.tmdb_key, country=self.country, language=settings.language
-            )
+            country = profile_country(settings)
+            backend = self.make_backend(used, tmdb_key=self.tmdb_key, country=country, language=settings.language)
         except ValueError as exc:
             self._set(profile_id, state="idle", phase=None, error=str(exc))
             return
@@ -307,8 +312,9 @@ class JobRunner:
             self.forget(profile_id)
             return
         if self.youtube is not None:
-            results = self.youtube.apply(entries, results, self._country_titles(used, settings.language, entries))
-        profile.save_results(used, getattr(backend, "language", ""), results)
+            results = self.youtube.apply(
+                entries, results, self._country_titles(used, settings.language, entries, country), country)
+        profile.save_results(used, getattr(backend, "language", ""), results, country)
 
         if self.ratings is not None and wants_ratings(settings):
             self._set(profile_id, phase="ratings", done=0, total=0)
@@ -329,17 +335,40 @@ class JobRunner:
         )
 
 
-    def _country_titles(self, used: str, profile_language: str, entries) -> dict[str, str | None]:
+    def offers_in(self, profile: Profile, country: str, entries: list) -> dict[str, dict]:
+        """What a profile's films offer in another country (a movie night elsewhere): {key: availability}.
+
+        Uses the shared cache; films not looked up there yet are looked up now.
+        """
+        if not entries:
+            return {}
+        settings = profile.settings()
+        used = effective_backend(settings, bool(self.tmdb_key))
+        try:
+            backend = self.make_backend(used, tmdb_key=self.tmdb_key, country=country, language=settings.language)
+            results = lookup_all(entries, backend, self.cache, max_workers=self.max_workers)
+        except Exception as exc:  # the movie night then goes without these films
+            log.warning("Films of %s in %s not available: %s", profile.id, country, exc)
+            return {}
+        if self.youtube is not None:
+            results = self.youtube.apply(
+                entries, results, self._country_titles(used, settings.language, entries, country), country)
+        return {key: a.to_dict() for key, a in results.items()}
+
+    def _country_titles(
+        self, used: str, profile_language: str, entries, country: str | None = None
+    ) -> dict[str, str | None]:
         """Film titles in the language of YouTube's video titles, when the profile uses another.
 
         Mostly cached or a title-only lookup (the films were just looked up in the
         profile's language), see ``lookup_all``.
         """
-        language = self.youtube.language
+        country = country or self.youtube.country
+        language = self.youtube.language_for(country)
         if (profile_language or "")[:2].lower() == language or not entries:
             return {}
         try:
-            local = self.make_backend(used, tmdb_key=self.tmdb_key, country=self.country, language=language)
+            local = self.make_backend(used, tmdb_key=self.tmdb_key, country=country, language=language)
             found = lookup_all(entries, local, self.cache, max_workers=self.max_workers)
         except Exception as exc:  # YouTube matching then uses the other titles only
             log.warning("Titles in %s for YouTube not available: %s", language, exc)
@@ -383,6 +412,10 @@ def effective_backend(settings, tmdb_available: bool) -> str:
     return settings.backend
 
 
+def profile_country(settings) -> str:
+    return settings.country if settings.country in COUNTRIES else DEFAULT_COUNTRY
+
+
 def needs_refresh(profile: Profile, ratings: RatingCache | None = None, tmdb_available: bool = True) -> bool:
     """True when the stored results don't cover the current watchlist or settings."""
     if ratings is not None and wants_ratings(profile.settings()):
@@ -399,5 +432,7 @@ def needs_refresh(profile: Profile, ratings: RatingCache | None = None, tmdb_ava
         return True
     if results.get("language") != backend_language(backend, settings.language):
         return True  # titles are fetched in the profile's language
+    if results.get("country", DEFAULT_COUNTRY) != profile_country(settings):
+        return True  # offers are for the profile's country
     films = results.get("films") or {}
     return any(e.key not in films for e in profile.entries())

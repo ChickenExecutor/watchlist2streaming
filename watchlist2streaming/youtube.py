@@ -36,6 +36,7 @@ from typing import Iterable
 
 import requests
 
+from .countries import country_language
 from .models import Availability, Offer
 
 log = logging.getLogger(__name__)
@@ -157,10 +158,20 @@ def parse_duration(value: str) -> float:
 
 
 def available_in(details: dict, country: str) -> bool:
-    restriction = (details.get("contentDetails") or {}).get("regionRestriction") or {}
+    return plays_in({"regions": (details.get("contentDetails") or {}).get("regionRestriction")}, country)
+
+
+def plays_in(video: dict, country: str | None) -> bool:
+    """Does a video (as stored, with its "regions" restriction) play in the country?"""
+    restriction = video.get("regions") or {}
+    if country is None:
+        return True
     if "allowed" in restriction and country not in restriction["allowed"]:
         return False
     return country not in restriction.get("blocked", [])
+
+
+_SEARCH_KEY_RE = re.compile(r"^([A-Z]{2})::(.*)$", re.S)
 
 
 # ---------------------------------------------------------------- the API
@@ -179,9 +190,9 @@ def _get(session: requests.Session, endpoint: str, **params) -> dict:
 
 
 def _films(
-    session: requests.Session, api_key: str, ids: list[str], country: str, min_minutes: float = MIN_MINUTES
+    session: requests.Session, api_key: str, ids: list[str], country: str | None, min_minutes: float = MIN_MINUTES
 ) -> list[dict]:
-    """Details of these videos, keeping public full-length ones that play in the country."""
+    """Details of these videos, keeping public full-length ones that play in the country (None: anywhere)."""
     films = []
     for start in range(0, len(ids), 50):
         batch = _get(
@@ -192,8 +203,9 @@ def _films(
             minutes = parse_duration((item.get("contentDetails") or {}).get("duration", ""))
             if minutes < min_minutes or (item.get("status") or {}).get("privacyStatus") != "public":
                 continue
-            if not available_in(item, country):
+            if country is not None and not available_in(item, country):
                 continue
+            regions = (item.get("contentDetails") or {}).get("regionRestriction") or {}
             snippet = item.get("snippet") or {}
             if is_store_channel(snippet.get("channelId"), snippet.get("channelTitle")):
                 continue  # films to buy or rent
@@ -203,6 +215,7 @@ def _films(
                 "channel": snippet.get("channelTitle", ""),
                 "channel_id": snippet.get("channelId", ""),
                 "minutes": round(minutes),
+                **({"regions": {k: v for k, v in regions.items() if k in ("allowed", "blocked")}} if regions else {}),
             })
     return films
 
@@ -211,7 +224,7 @@ def scan(
     api_key: str,
     channels: Iterable[dict],
     *,
-    country: str = "DE",
+    country: str | None = None,
     session: requests.Session | None = None,
     min_minutes: float = MIN_MINUTES,
     found_channels: dict | None = None,
@@ -270,7 +283,7 @@ def scan(
         for film in films:
             film["channel"] = name
         videos += films
-        log.info("YouTube %s: %d videos, %d full-length films available here", label, len(ids), len(films))
+        log.info("YouTube %s: %d videos, %d full-length films", label, len(ids), len(films))
     return videos
 
 
@@ -282,7 +295,7 @@ def search(
     query = "|".join(f'"{t}"' for t in titles)
     found = _get(
         session, "search", part="snippet", q=query, type="video", videoDuration="long", regionCode=country,
-        relevanceLanguage=country.lower(), maxResults=10, key=api_key,
+        relevanceLanguage=country_language(country), maxResults=10, key=api_key,
     )
     ids = [i["id"]["videoId"] for i in found.get("items") or [] if (i.get("id") or {}).get("videoId")]
     return _films(session, api_key, ids, country) if ids else []
@@ -324,7 +337,7 @@ class Matcher:
 
     def find(
         self, titles: Iterable[str | None], year: int | None, hidden: set[str] = frozenset(),
-        runtime: int | None = None,
+        runtime: int | None = None, country: str | None = None,
     ) -> dict | None:
         for title in titles:
             key = normalize(title or "")
@@ -333,6 +346,8 @@ class Matcher:
             for video in self._by_head.get(key, []):
                 if video.get("id") in hidden or video.get("channel_id") in hidden:
                     continue  # marked as fake
+                if not plays_in(video, country):
+                    continue  # not in this country
                 years = video["years"]
                 if year and years and not any(abs(y - year) <= 1 for y in years):
                     continue  # another film with the same title
@@ -388,7 +403,31 @@ class YouTubeSource:
         # goes up whenever the films found change: profiles then need the new links
         self.version = 1
         self._forget_store_channel()
+        self._old_scan_for_home_only()
         self._matcher = Matcher(self._data.get("videos") or [])
+
+    def _old_scan_for_home_only(self) -> None:
+        """Scans before countries were kept only have videos that play here: only here, till the next scan."""
+        if self._data.get("videos") and not self._data.get("all_countries"):
+            for video in self._data["videos"]:
+                video.setdefault("regions", {"allowed": [self.country]})
+        for skey, record in self._state.get("films", {}).items():
+            if record.get("video") and "regions" not in record["video"]:
+                record["video"]["regions"] = {"allowed": [self.split_key(skey)[0]]}
+
+    # ------------------------------------------------------------- countries
+    def search_key(self, key: str, country: str | None = None) -> str:
+        """Where a film's search is kept: films searched for another country are kept apart."""
+        country = country or self.country
+        return key if country == self.country else f"{country}::{key}"
+
+    def split_key(self, skey: str) -> tuple[str, str]:
+        m = _SEARCH_KEY_RE.match(skey)
+        return (m.group(1), m.group(2)) if m else (self.country, skey)
+
+    def language_for(self, country: str | None) -> str:
+        """The language most video titles are in, in the country."""
+        return self.language if not country or country == self.country else country_language(country)
 
     @staticmethod
     def _not_a_film(name: str | None, video: dict) -> bool:
@@ -484,16 +523,18 @@ class YouTubeSource:
             return True
         if self._data.get("channels") != [source_id(c) for c in self.sources]:
             return True  # the list of sources changed
+        if not self._data.get("all_countries"):
+            return True  # scanned for one country only
         return (now or self.clock()) - scanned >= SCAN_EVERY
 
     def scan(self) -> int:
         """Read the sources again; returns the number of films found. Raises YouTubeError."""
         sources = self.sources
         found_channels: dict = {}
-        videos = scan(self.api_key, sources, country=self.country, session=self.session,
-                      found_channels=found_channels)
+        videos = scan(self.api_key, sources, country=None, session=self.session, found_channels=found_channels)
         data = {
             "scanned": self.clock().isoformat(timespec="seconds"),
+            "all_countries": True,  # each video keeps where it plays
             "channels": [source_id(c) for c in sources],
             "source_channels": found_channels,
             "videos": videos,
@@ -514,16 +555,24 @@ class YouTubeSource:
         if not ids:
             return
         try:
-            still = {v["id"] for v in _films(self.session or requests.Session(), self.api_key, ids, self.country)}
+            still = {v["id"]: v for v in _films(self.session or requests.Session(), self.api_key, ids, None)}
         except YouTubeError as exc:
             log.warning("YouTube: could not check films found by searching: %s", exc)
             return
         with self._lock:
             now = self.clock().isoformat(timespec="seconds")
-            for record in films.values():
-                if record.get("video") and record["video"]["id"] not in still:
-                    record["video"] = None
+            for skey, record in films.items():
+                video = record.get("video")
+                if not video:
+                    continue
+                current = still.get(video["id"])
+                if current is None or not plays_in(current, self.split_key(skey)[0]):
+                    record["video"] = None  # gone, or not in that country any more
                     record["checked"] = now
+                elif current.get("regions"):
+                    video["regions"] = current["regions"]
+                else:
+                    video.pop("regions", None)
             self._save_state(changed=True)
 
     # ------------------------------------------------------------- searching
@@ -563,8 +612,23 @@ class YouTubeSource:
             quota["used"] += 1
         self._state["quota"] = quota
 
-    def wants_search(self, key: str) -> bool:
-        record = self._state.get("films", {}).get(key)
+    def _found_for(self, key: str, country: str | None) -> list[dict]:
+        """Videos searches found for the film (for any country) that play in the country, its own first."""
+        country = country or self.country
+        films = self._state.get("films", {})
+        own = self.search_key(key, country)
+        out = []
+        for skey in [own] + [k for k in films if k != own]:
+            record = films.get(skey) or {}
+            video = record.get("video")
+            if video and self.split_key(skey)[1] == key and plays_in(video, country):
+                out.append(video)
+        return out
+
+    def wants_search(self, key: str, country: str | None = None) -> bool:
+        if self._found_for(key, country):
+            return False  # found (maybe by a search for another country): checked with the weekly scan
+        record = self._state.get("films", {}).get(self.search_key(key, country))
         if record is None:
             return True
         if record.get("video"):
@@ -574,12 +638,12 @@ class YouTubeSource:
         except (KeyError, TypeError, ValueError):
             return True
 
-    def last_searched(self, key: str) -> str | None:
+    def last_searched(self, key: str, country: str | None = None) -> str | None:
         """When the film was last searched for (and not found), or None if never."""
-        return (self._state.get("films", {}).get(key) or {}).get("checked")
+        return (self._state.get("films", {}).get(self.search_key(key, country)) or {}).get("checked")
 
     def search(self, candidates: Iterable[tuple], *, beyond_budget: bool = False) -> list[str]:
-        """Search films (key, name, year, titles[, runtime]) not yet found; returns the keys found.
+        """Search films (key, name, year, titles[, runtime[, country]]) not yet found; returns the keys found.
 
         Never-searched films first, then the ones searched longest ago; stops when
         today's searches are used up. ``beyond_budget`` (an admin asked for these films):
@@ -589,19 +653,20 @@ class YouTubeSource:
             return []
         with self._lock:
             films = self._section("films", {})
-            todo = [c for c in candidates if self.wants_search(c[0])]
-        todo.sort(key=lambda c: films.get(c[0], {}).get("checked", ""))
+            todo = [c for c in candidates if self.wants_search(c[0], c[5] if len(c) > 5 else None)]
+        todo.sort(key=lambda c: films.get(self.search_key(c[0], c[5] if len(c) > 5 else None), {}).get("checked", ""))
         found = []
         searched = 0
         session = self.session or requests.Session()
         for candidate in todo:
             key, name, year, titles = candidate[:4]
             runtime = candidate[4] if len(candidate) > 4 else None
+            country = (candidate[5] if len(candidate) > 5 else None) or self.country
             titles = unique_titles(titles)[:3]
             if not titles or (self.quota_exhausted() if beyond_budget else self.searches_left() <= 0):
                 break
             try:
-                results = search(self.api_key, titles, country=self.country, session=session)
+                results = search(self.api_key, titles, country=country, session=session)
             except YouTubeError as exc:
                 with self._lock:
                     if "quota" in str(exc).lower():
@@ -617,7 +682,7 @@ class YouTubeSource:
                 if video is not None and video["channel_id"] not in self.blocked_ids():
                     record["video"] = {k: v for k, v in video.items() if k != "years"}
                     found.append(key)
-                films[key] = record
+                films[self.search_key(key, country)] = record
                 self._save_state(changed=record["video"] is not None)
         if beyond_budget:  # one film for an admin: the daily search's summary stays
             return found
@@ -728,30 +793,35 @@ class YouTubeSource:
     def _found_channels(films: dict) -> list[dict]:
         """Films found by searching, by channel, most films first."""
         channels: dict[str, dict] = {}
-        for key, record in films.items():
+        for skey, record in films.items():
             video = record.get("video")
             if not video:
                 continue
+            country, key = _SEARCH_KEY_RE.match(skey).groups() if _SEARCH_KEY_RE.match(skey) else (None, skey)
             channel = channels.setdefault(video["channel_id"], {
                 "channel_id": video["channel_id"], "name": video.get("channel", ""),
                 "url": f"https://www.youtube.com/channel/{video['channel_id']}", "films": []})
             name, _, year = key.rpartition("|")
-            channel["films"].append({"key": key, "url": video_url(video["id"]), "title": video.get("title", ""),
+            channel["films"].append({"key": key, "country": country, "url": video_url(video["id"]),
+                                     "title": video.get("title", ""),
                                      "minutes": video.get("minutes"), "year": int(year) if year.isdigit() else None})
         return sorted(channels.values(), key=lambda c: (-len(c["films"]), c["name"].lower()))
 
     # ------------------------------------------------------------- results
     def apply(
-        self, entries, results: dict[str, Availability], extra_titles: dict[str, str | None] | None = None
+        self, entries, results: dict[str, Availability], extra_titles: dict[str, str | None] | None = None,
+        country: str | None = None,
     ) -> dict[str, Availability]:
         """Results with a YouTube offer added to films found on YouTube (new objects).
 
         ``extra_titles``: more titles per entry key to look for, e.g. in the country's language.
+        ``country``: where the profile is (default: this source's country); videos must play there.
         """
         extra_titles = extra_titles or {}
+        country = country or self.country
         with self._lock:
             matcher = self._matcher
-            searched = {k: r["video"] for k, r in self._state.get("films", {}).items() if r.get("video")}
+            searched = {e.key: self._found_for(e.key, country) for e in entries}
             blocked = self.blocked_ids()
             hidden = {v["id"] for v in self._state.get("hidden", [])}
         out = dict(results)
@@ -761,10 +831,11 @@ class YouTubeSource:
                 continue
             titles = [entry.name, availability.title, extra_titles.get(entry.key)]
             runtime = availability.runtime
-            video = matcher.find(titles, entry.year or availability.year, hidden | blocked, runtime)
-            if (video is None and entry.key in searched and searched[entry.key].get("channel_id") not in blocked
-                    and runtime_fits(searched[entry.key].get("minutes"), runtime)):
-                video = searched[entry.key]
+            video = matcher.find(titles, entry.year or availability.year, hidden | blocked, runtime, country)
+            if video is None:
+                video = next((v for v in searched.get(entry.key, [])
+                              if v.get("channel_id") not in blocked and v.get("id") not in hidden
+                              and runtime_fits(v.get("minutes"), runtime)), None)
             if video is None:
                 continue
             offers = [o for o in availability.offers if not (o.provider == PROVIDER and o.type == OFFER_TYPE)]

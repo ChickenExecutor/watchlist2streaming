@@ -25,6 +25,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+from ..countries import COUNTRIES, DEFAULT_COUNTRY
 from ..grouping import group_provider, subscribed
 from ..models import WatchlistEntry
 from ..ratings import RatingCache, film_url
@@ -59,6 +60,7 @@ class NightStore:
         clock: Callable[[], float] = time.time,
         on_lists_changed: Callable[[str], None] = lambda profile_id: None,
         youtube_on: Callable[[], bool] = lambda: False,
+        offers_in: Callable[[object, str, list], dict] | None = None,
     ) -> None:
         self.path = Path(path)
         self.store = store
@@ -67,6 +69,8 @@ class NightStore:
         self.clock = clock
         self.on_lists_changed = on_lists_changed
         self.youtube_on = youtube_on  # whether the YouTube switch is offered
+        # (profile, country, entries) -> {key: availability dict}: a guest's films in the host's country
+        self.offers_in = offers_in
         self._lock = threading.Lock()
         self._deck_cache: dict[str, tuple[tuple, list[str], dict[str, dict]]] = {}  # lobby previews
         self._frozen: dict[str, tuple[list[str], dict[str, dict]]] = {}  # started nights
@@ -229,7 +233,27 @@ class NightStore:
             self._save()
         return self.view(night["code"], profile_id, with_films=False)
 
+    def _warm(self, code: str) -> None:
+        """Look up guests' films in the host's country before the lock: building the deck then only reads the cache."""
+        if self.offers_in is None:
+            return
+        with self._lock:
+            night = self._nights.get(str(code).strip().upper())
+            if night is None or night.get("started"):
+                return
+            night = json.loads(json.dumps(night))
+            country = self._country(night)
+            todo = []
+            for profile in self._profiles(night):
+                if profile.results().get("country", DEFAULT_COUNTRY) != country:
+                    by_list = profile.entries_by_list()
+                    lists = self._choice(night, profile)[0]
+                    todo.append((profile, list({e.key: e for lid in lists for e in by_list.get(lid, [])}.values())))
+        for profile, entries in todo:
+            self.offers_in(profile, country, entries)
+
     def start(self, code: str, profile_id: str) -> dict:
+        self._warm(code)
         with self._lock:
             night = self._host_lobby(code, profile_id)
             deck, films = self._build(night)
@@ -372,7 +396,8 @@ class NightStore:
         profiles = self._profiles(night)
         options = self._options(night)
         choices = {p.id: self._choice(night, p) for p in profiles}
-        stamp = (json.dumps([options["free"], options["youtube"], options["rent_buy"], choices], sort_keys=True),) + tuple(
+        stamp = (json.dumps([options["free"], options["youtube"], options["rent_buy"], choices, self._country(night)],
+                            sort_keys=True),) + tuple(
             (p.id, _mtime(p.results_path), _mtime(p.watchlist_path), _mtime(p.settings_path), _mtime(p.lists_path))
             for p in profiles
         )
@@ -393,10 +418,16 @@ class NightStore:
                 return any_service or subscribed(offer.get("provider", ""), services)
             return (kind in FREE_TYPES and options["free"]) or (kind in PAID_TYPES and options["rent_buy"])
 
+        country = self._country(night)
         films: dict[str, dict] = {}
         for profile in profiles:
             results = profile.results()
             stored = results.get("films") or {}
+            if results.get("country", DEFAULT_COUNTRY) != country and self.offers_in is not None:
+                # a guest from elsewhere: what their films offer where the host is
+                by_list = profile.entries_by_list()
+                chosen = list({e.key: e for lid in choices[profile.id][0] for e in by_list.get(lid, [])}.values())
+                stored = self.offers_in(profile, country, chosen)
             titles_language = (results.get("language") or "")[:2].lower()
             show_rating = self.ratings is not None and self.wants_ratings(profile.settings())
             by_list = profile.entries_by_list()
@@ -430,6 +461,14 @@ class NightStore:
         self._deck_cache[night["code"]] = (stamp, deck, films)
         return deck, films
 
+    def _country(self, night: dict) -> str:
+        """Offers in a movie night are the host's country's."""
+        try:
+            country = self.store.get(night["host"]).settings().country
+        except ProfileError:
+            return DEFAULT_COUNTRY
+        return country if country in COUNTRIES else DEFAULT_COUNTRY
+
     def _lobby(self, night: dict) -> dict:
         """The host's choices, as everyone in the lobby sees them."""
         options = self._options(night)
@@ -445,7 +484,7 @@ class NightStore:
                 "services": [{"name": n, "on": n in services} for n in profile.settings().subscriptions],
             })
         return {"free": options["free"], "youtube": options["youtube"], "youtube_on": self.youtube_on(),
-                "rent_buy": options["rent_buy"],
+                "rent_buy": options["rent_buy"], "country": self._country(night),
                 "any_service": any_service, "people": people}
 
     def _votes(self, night: dict) -> dict[str, list[str]]:
@@ -464,6 +503,7 @@ class NightStore:
 
     # ------------------------------------------------------------- what a participant sees
     def view(self, code: str, profile_id: str, *, with_films: bool = True) -> dict:
+        self._warm(code)
         with self._lock:
             night = self._get(code, profile_id)
             deck, films = self._deck(night)

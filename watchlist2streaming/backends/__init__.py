@@ -22,13 +22,19 @@ TMDB_LANGUAGES = {
     "ar": "ar-SA",
     "fa": "fa-IR",
 }
+# more languages the data sources know: titles in a country's language (to find films on YouTube)
+TITLE_LANGUAGES = {
+    **TMDB_LANGUAGES,
+    "cs": "cs-CZ", "da": "da-DK", "el": "el-GR", "fi": "fi-FI", "hu": "hu-HU", "ja": "ja-JP",
+    "ko": "ko-KR", "no": "no-NO", "pl": "pl-PL", "sv": "sv-SE", "tr": "tr-TR",
+}
 
 
 def backend_language(backend_id: str, language: str) -> str:
     """The language code a backend is asked for, for an interface language (en, de, fr, ...)."""
     if backend_id == "tmdb":
-        return TMDB_LANGUAGES.get(language, "en-US")
-    return language if language in TMDB_LANGUAGES else "en"
+        return TITLE_LANGUAGES.get(language, "en-US")
+    return language if language in TITLE_LANGUAGES else "en"
 
 
 def make_backend(
