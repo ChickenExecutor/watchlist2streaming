@@ -630,6 +630,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(nights.answer(code, pid, str(body.get("key", "")), bool(body.get("yes"))))
         if method == "POST" and action == "/undo":
             return self._json(nights.undo(code, pid))
+        if method == "POST" and action == "/options":
+            return self._json(nights.set_options(code, pid, self._json_body()))
+        if method == "POST" and action == "/start":
+            return self._json(nights.start(code, pid))
         if method == "POST" and action == "/leave":
             nights.leave(code, pid)
             return self._json({"ok": True})

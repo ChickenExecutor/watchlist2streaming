@@ -415,8 +415,14 @@ def test_movie_night(tmp_path, monkeypatch):
         assert ben.post(b_url + "/night", json={"code": "ZZZZ"}).status_code == 400
         assert anna.post(b_url + "/night", json={"code": code}).status_code == 403
         joined = ben.post(b_url + "/night", json={"code": code.lower()}).json()
-        assert joined["total"] == 7  # Heat added from Ben's list
+        assert joined["total"] == 7 and not joined["started"]  # Heat added from Ben's list
         assert [p["name"] for p in joined["participants"]] == ["Anna", "Ben"]
+        assert joined["queue"] == [] and "films" not in joined  # still in the lobby
+        assert ben.post(b_url + f"/night/{code}/answer", json={"key": "heat|1995", "yes": True}).status_code == 400
+        assert ben.post(b_url + f"/night/{code}/start").status_code == 400  # only the host starts
+        joined = anna.post(a_url + f"/night/{code}/start").json()
+        assert joined["started"] and joined["total"] == 7
+        joined = ben.get(b_url + "/night/" + code).json()
         heat = joined["films"]["heat|1995"]
         assert heat["on_lists_of"] == ["Ben"] and joined["films"]["se7en|1995"]["on_lists_of"] == ["Anna", "Ben"]
         assert "the lighthouse|2019" not in joined["films"]  # rent only
@@ -444,13 +450,8 @@ def test_movie_night(tmp_path, monkeypatch):
         r = ben.post(b_url + f"/night/{code}/answer", json={"key": second, "yes": True}).json()
         assert r["new_match"] == second and r["matches"] == [first, second]
 
-        # a late joiner has to agree too before it is a match again
-        r = cleo.post(c_url + "/night", json={"code": code}).json()
-        assert r["matches"] == [] and len(r["queue"]) == 7
-        r = cleo.post(c_url + f"/night/{code}/answer", json={"key": first, "yes": True}).json()
-        assert r["new_match"] == first
-
-        cleo.post(c_url + f"/night/{code}/leave")
+        # nobody can join after the start
+        assert "already started" in cleo.post(c_url + "/night", json={"code": code}).json()["error"]
         assert cleo.get(c_url).json()["nights"] == []
         assert anna.get(a_url + "/night/" + code).json()["matches"] == [first, second]
 
@@ -459,6 +460,73 @@ def test_movie_night(tmp_path, monkeypatch):
         monkeypatch.setattr(server.RequestHandlerClass.app.nights, "clock", lambda: later)
         assert anna.get(a_url + "/night/" + code).status_code == 400
         assert anna.get(a_url).json()["nights"] == []
+    finally:
+        server.shutdown()
+
+
+class MixedBackend(FakeBackend):
+    """Se7en on Netflix, Heat on MUBI, Gone Girl free with ads, The Lighthouse to rent."""
+
+    OFFERS = {
+        "Se7en": Offer("Netflix", "flatrate"),
+        "Heat": Offer("MUBI", "flatrate"),
+        "Gone Girl": Offer("Pluto TV", "ads"),
+        "The Lighthouse": Offer("Apple TV", "rent", 3.99),
+    }
+
+    def lookup(self, title, year):
+        offer = self.OFFERS.get(title)
+        return Availability(found=True, title=title, year=year, offers=[offer] if offer else [])
+
+
+def test_movie_night_lobby_options(tmp_path):
+    server, anna, base = start(tmp_path, backend=MixedBackend)
+    ben = requests.Session()
+    ben.trust_env = False
+    try:
+        a_url, b_url = base + "/api/profiles/anna", base + "/api/profiles/ben"
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        anna.post(a_url + "/watchlist", data=SAMPLE_CSV.read_bytes())  # Se7en, Gone Girl, Lighthouse, ...
+        ben.post(b_url + "/watchlist", data=(
+            "Date,Name,Year,Letterboxd URI\n2024-01-01,Heat,1995,https://boxd.it/heat\n").encode())
+        anna.put(a_url + "/settings", json={"subscriptions": ["Netflix"]})
+        ben.put(b_url + "/settings", json={"subscriptions": ["MUBI", "Disney Plus"]})
+        wait_idle(anna, a_url)
+        wait_idle(ben, b_url)
+        # Ben keeps a second list: a saved swipe result (off by default in the lobby)
+        saved = ben.post(b_url + "/saved", json={"keys": ["heat|1995"]}).json()["id"]
+
+        code = anna.post(a_url + "/night", json={}).json()["code"]
+        view = ben.post(b_url + "/night", json={"code": code}).json()
+        # default: everyone's subscriptions plus free films, source lists only
+        assert view["total"] == 3  # Se7en (Netflix), Heat (Ben's MUBI), Gone Girl (free with ads)
+        lobby = view["lobby"]
+        assert lobby == {**lobby, "free": True, "rent_buy": False, "any_service": False}
+        ben_lobby = lobby["people"][1]
+        assert ben_lobby["id"] == "ben"
+        assert [(m["kind"], m["on"]) for m in ben_lobby["lists"]] == [("watchlist", True), ("swipe", False)]
+        assert ben_lobby["services"] == [{"name": "Disney Plus", "on": True}, {"name": "MUBI", "on": True}]
+
+        opts = a_url + f"/night/{code}/options"
+        assert ben.post(b_url + f"/night/{code}/options", json={"free": False}).status_code == 400  # host only
+        assert anna.post(opts, json={"free": False}).json()["total"] == 2
+        assert anna.post(opts, json={"rent_buy": True}).json()["total"] == 3  # The Lighthouse to rent
+        view = anna.post(opts, json={"person": "ben", "services": ["Disney Plus", "Nonsense"]}).json()
+        assert view["total"] == 2  # Heat is only on MUBI now
+        assert [s["on"] for s in view["lobby"]["people"][1]["services"]] == [True, False]
+        view = anna.post(opts, json={"person": "anna", "lists": []}).json()
+        assert view["total"] == 0  # Anna's watchlist left out, Heat needs MUBI
+        assert "No films" in anna.post(a_url + f"/night/{code}/start").json()["error"]
+        anna.post(opts, json={"person": "ben", "lists": ["watchlist", saved], "services": ["MUBI"]})
+
+        started = anna.post(a_url + f"/night/{code}/start").json()
+        assert started["queue"] == ["heat|1995"] and started["films"]["heat|1995"]["on_lists_of"] == ["Ben"]
+        # fixed now: no more changes, later list changes don't change the deck
+        assert anna.post(opts, json={"free": True}).status_code == 400
+        ben.put(b_url + "/settings", json={"subscriptions": []})
+        assert ben.get(b_url + "/night/" + code).json()["queue"] == ["heat|1995"]
+        assert list(tmp_path.rglob(f"nights/{code}.json"))
     finally:
         server.shutdown()
 
@@ -696,7 +764,8 @@ def test_movie_night_matches_are_saved_for_everyone(tmp_path):
         wait_idle(anna, a_url)
         wait_idle(ben, b_url)
         code = anna.post(a_url + "/night", json={}).json()["code"]
-        queue = ben.post(b_url + "/night", json={"code": code}).json()["queue"]
+        ben.post(b_url + "/night", json={"code": code})
+        queue = anna.post(a_url + f"/night/{code}/start").json()["queue"]
         assert "heat|1995" in queue
 
         for key in ("heat|1995", "se7en|1995"):

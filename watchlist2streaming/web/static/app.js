@@ -577,9 +577,9 @@ function render() {
     body.push(h("div", { class: "empty-state" }, t("get_started_lite"),
       h("p", {}, h("button", { class: "primary", onclick: openSettings }, "⚙️ " + t("settings")))));
   } else {
-    // while swiping, the card and its buttons should fit on one phone screen
+    // while swiping (or in a movie night lobby) the swipe tab gets the whole screen
     const swiping = state.tab === "swipe" && (state.night
-      ? !state.night.results && state.night.view.queue.length > 0
+      ? !state.night.view.started || (!state.night.results && state.night.view.queue.length > 0)
       : state.swipe && !state.swipe.done && state.swipe.answers.length < state.swipe.keys.length);
     if (!swiping) body.push(metrics, listChips(), searchBar(), state.showFilters ? filterPanel() : null);
     body.push(
@@ -1104,7 +1104,8 @@ function nightApply(view, { rerender = true } = {}) {
   if (!n || view.code !== n.code) return;
   const deckChanged = view.deck_version !== n.view.deck_version && !view.films;
   nightTakeFilms(view);
-  const before = JSON.stringify([n.view.participants, n.view.matches, n.view.queue[0], n.view.votes]);
+  const snap = (x) => JSON.stringify([x.participants, x.matches, x.queue[0], x.votes, x.started, x.lobby, x.total]);
+  const before = snap(n.view);
   n.view = { ...view, films: undefined };
   const fresh = view.matches.filter((k) => !n.seen.has(k));
   fresh.forEach((k) => n.seen.add(k));
@@ -1112,8 +1113,8 @@ function nightApply(view, { rerender = true } = {}) {
   if (deckChanged) {
     api("GET", nightPath(n.code)).then((full) => nightApply(full)).catch(() => {});
   }
-  const after = JSON.stringify([n.view.participants, n.view.matches, n.view.queue[0], n.view.votes]);
-  if (rerender && before !== after && state.tab === "swipe" && !document.querySelector(".swipe-card.dragging, .swipe-card.flying")) {
+  const after = snap(n.view);
+  if (rerender && (before !== after || view.films) && state.tab === "swipe" && !document.querySelector(".swipe-card.dragging, .swipe-card.flying")) {
     render();
   }
   if (fresh.length) showMatch(fresh[fresh.length - 1]);
@@ -1187,15 +1188,73 @@ function nightBar() {
       h("span", {}, t("night_title")),
       h("span", { class: "code", title: t("night_share") }, v.code),
       h("button", { class: "inline-btn", onclick: nightLeave }, t("night_leave"))),
-    h("div", { class: "people" }, v.participants.map((p) =>
-      h("span", { class: "person" + (p.me ? " me" : "") + (p.done >= v.total ? " done" : "") },
-        `${p.done >= v.total ? "✓ " : ""}${p.name} ${p.done}/${v.total}`))),
+    h("div", { class: "people" }, v.participants.map((p) => (v.started
+      ? h("span", { class: "person" + (p.me ? " me" : "") + (p.done >= v.total ? " done" : "") },
+        `${p.done >= v.total ? "✓ " : ""}${p.name} ${p.done}/${v.total}`)
+      : h("span", { class: "person" + (p.me ? " me" : "") }, p.name)))),
     v.participants.length < 2 ? h("p", { class: "note" }, t("night_share")) : null);
+}
+
+async function nightOption(changes) {
+  const n = state.night;
+  try {
+    nightApply(await api("POST", nightPath(n.code, "/options"), changes));
+  } catch (e) {
+    toast(e.message);
+    nightPoll();
+  }
+}
+
+async function nightStart() {
+  const n = state.night;
+  try {
+    const view = await api("POST", nightPath(n.code, "/start"), {});
+    n.view = { ...n.view, deck_version: "" }; // take the films from this view
+    nightApply(view);
+    render();
+  } catch (e) {
+    toast(e.message);
+    nightPoll();
+  }
+}
+
+/** Before the start: the host picks lists and services, everyone sees the choice. */
+function nightLobby() {
+  const v = state.night.view;
+  const lobby = v.lobby;
+  const host = v.is_host;
+  const toggle = (on, label, onclick) => h("button", {
+    class: "chip-toggle" + (on ? " on" : ""), disabled: !host, onclick,
+  }, label);
+  const flip = (items, value) => items.filter((x) => x.on !== (x === value)).map((x) => x.id ?? x.name);
+  const person = (p) => h("details", { class: "lobby-person", open: true },
+    h("summary", {}, p.name),
+    h("label", { class: "title" }, t("night_opt_lists")),
+    h("div", { class: "chips" }, p.lists.map((m) =>
+      toggle(m.on, `${listName(m)} (${m.count})`, () => nightOption({ person: p.id, lists: flip(p.lists, m) })))),
+    h("label", { class: "title" }, t("night_opt_services")),
+    p.services.length
+      ? h("div", { class: "chips" }, p.services.map((x) =>
+        toggle(x.on, x.name, () => nightOption({ person: p.id, services: flip(p.services, x) }))))
+      : h("p", { class: "note" }, t("night_opt_no_services")));
+  const flag = (key, label) => h("label", { class: "switch" },
+    h("input", { type: "checkbox", checked: lobby[key], disabled: !host, onchange: (e) => nightOption({ [key]: e.target.checked }) }),
+    label);
+  return h("div", { class: "swipe lobby" },
+    nightBar(),
+    h("p", { class: "note" }, host ? t("night_lobby_host") : t("night_lobby_wait", { name: v.host })),
+    lobby.people.map(person),
+    lobby.any_service ? h("p", { class: "note" }, t("night_opt_any_service")) : null,
+    flag("free", t("night_opt_free")),
+    flag("rent_buy", t("night_opt_rent_buy")),
+    h("p", { class: "lobby-count" }, t("night_deck_count", { count: v.total })),
+    host ? h("button", { class: "primary", disabled: !v.total, onclick: nightStart }, t("night_begin")) : null);
 }
 
 function nightView(subs) {
   const n = state.night;
   const v = n.view;
+  if (!v.started) return nightLobby();
   const film = v.queue.length ? nightFilm(v.queue[0]) : null;
   const top = [nightBar(),
     h("div", { class: "row-buttons" },

@@ -1,10 +1,13 @@
 """Movie night: several profiles swipe the same films, a film everyone likes is a match.
 
-Someone starts a movie night and gets a short code; others join with it from
-their own profile. The deck is every participant's watchlist combined, keeping
-films with at least one way to watch them without paying extra (subscription,
-free or free with ads). When someone joins later, their films are added to
-everyone's deck. A film is a match when every participant said yes.
+Someone (the host) starts a movie night and gets a short code; others join with
+it from their own profile. Until the host presses Start the night is a lobby:
+the host chooses, for every participant, which of their lists and which of their
+streaming services count, and whether free films (free or with ads) and films to
+rent or buy are included. By default it is everyone's watchlist and other
+Letterboxd lists, their subscriptions, and free films. Start fixes the deck (it
+is written to ``nights/<code>.json``); nobody can join after that. A film is a
+match when every participant said yes.
 
 Movie nights live in ``nights.json`` and are deleted 24 hours after they start.
 Every participant keeps the matches as a saved list in their profile (until they
@@ -22,7 +25,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
-from ..grouping import group_provider
+from ..grouping import group_provider, subscribed
 from ..models import WatchlistEntry
 from ..ratings import RatingCache, film_url
 from .store import ProfileError, ProfileStore
@@ -31,7 +34,9 @@ NIGHT_TTL = 24 * 3600
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
 CODE_LENGTH = 4
 MAX_PARTICIPANTS = 12
-STREAM_TYPES = {"flatrate", "free", "ads"}
+FREE_TYPES = {"free", "ads"}
+PAID_TYPES = {"rent", "buy"}
+SOURCE_KINDS = ("watchlist", "letterboxd", "import")  # lists used unless the host changes it
 
 
 class NightError(ProfileError):
@@ -60,7 +65,8 @@ class NightStore:
         self.clock = clock
         self.on_lists_changed = on_lists_changed
         self._lock = threading.Lock()
-        self._deck_cache: dict[str, tuple[tuple, list[str], dict[str, dict]]] = {}
+        self._deck_cache: dict[str, tuple[tuple, list[str], dict[str, dict]]] = {}  # lobby previews
+        self._frozen: dict[str, tuple[list[str], dict[str, dict]]] = {}  # started nights
         try:
             self._nights: dict[str, dict] = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -77,10 +83,21 @@ class NightStore:
         now = self.clock()
         expired = [c for c, n in self._nights.items() if now - n["created"] > NIGHT_TTL]
         for code in expired:
-            del self._nights[code]
-            self._deck_cache.pop(code, None)
+            self._forget(code)
         if expired:
             self._save()
+
+    def _frozen_path(self, code: str) -> Path:
+        return self.path.parent / "nights" / f"{code}.json"
+
+    def _forget(self, code: str) -> None:
+        self._nights.pop(code, None)
+        self._deck_cache.pop(code, None)
+        self._frozen.pop(code, None)
+        try:
+            self._frozen_path(code).unlink()
+        except OSError:
+            pass
 
     def _get(self, code: str, profile_id: str | None = None) -> dict:
         self._purge()
@@ -89,17 +106,40 @@ class NightStore:
             raise NightError("Movie night not found. Check the code; it may have ended.")
         gone = [p for p in night["participants"] if not self.store.exists(p)]
         for pid in gone:  # deleted profiles don't hold up matches
-            night["participants"].remove(pid)
-            night["answers"].pop(pid, None)
+            self._drop(night, pid)
         if gone:
             if not night["participants"]:
-                del self._nights[night["code"]]
+                self._forget(night["code"])
                 raise NightError("Movie night not found. Check the code; it may have ended.")
             if night["host"] in gone:
                 night["host"] = night["participants"][0]
             self._save()
         if profile_id is not None and profile_id not in night["participants"]:
             raise NightError("You are not part of this movie night.")
+        if "started" not in night:  # from before the lobby existed: it was running already
+            night["started"] = night["created"]
+        return night
+
+    @staticmethod
+    def _drop(night: dict, profile_id: str) -> None:
+        night["participants"].remove(profile_id)
+        night["answers"].pop(profile_id, None)
+        night.get("options", {}).get("people", {}).pop(profile_id, None)
+
+    @staticmethod
+    def _options(night: dict) -> dict:
+        options = night.setdefault("options", {})
+        options.setdefault("free", True)
+        options.setdefault("rent_buy", False)
+        options.setdefault("people", {})
+        return options
+
+    def _host_lobby(self, code: str, profile_id: str) -> dict:
+        night = self._get(code, profile_id)
+        if night["host"] != profile_id:
+            raise NightError("Only the host can change this.")
+        if night["started"]:
+            raise NightError("This movie night has already started.")
         return night
 
     # ------------------------------------------------------------- actions
@@ -119,6 +159,8 @@ class NightStore:
                 "host": profile_id,
                 "participants": [profile_id],
                 "answers": {profile_id: []},
+                "started": None,
+                "options": {"free": True, "rent_buy": False, "people": {}},
             }
             self._save()
         return self.view(code, profile_id)
@@ -128,6 +170,8 @@ class NightStore:
         with self._lock:
             night = self._get(code)
             if profile_id not in night["participants"]:
+                if night["started"]:
+                    raise NightError("This movie night has already started.")
                 if len(night["participants"]) >= MAX_PARTICIPANTS:
                     raise NightError("This movie night is full.")
                 night["participants"].append(profile_id)
@@ -138,11 +182,9 @@ class NightStore:
     def leave(self, code: str, profile_id: str) -> None:
         with self._lock:
             night = self._get(code, profile_id)
-            night["participants"].remove(profile_id)
-            night["answers"].pop(profile_id, None)
+            self._drop(night, profile_id)
             if not night["participants"]:
-                del self._nights[night["code"]]
-                self._deck_cache.pop(night["code"], None)
+                self._forget(night["code"])
             elif night["host"] == profile_id:
                 night["host"] = night["participants"][0]
             self._save()
@@ -155,9 +197,56 @@ class NightStore:
             except NightError:
                 pass
 
+    def set_options(self, code: str, profile_id: str, changes: dict) -> dict:
+        """The host changes what goes into the deck (only in the lobby).
+
+        ``changes`` may hold ``free`` and ``rent_buy`` (bool), and ``person``
+        (a participant's profile id) with ``lists`` (list ids) and/or
+        ``services`` (names from that participant's subscriptions).
+        """
+        with self._lock:
+            night = self._host_lobby(code, profile_id)
+            options = self._options(night)
+            for flag in ("free", "rent_buy"):
+                if flag in changes:
+                    options[flag] = bool(changes[flag])
+            person = changes.get("person")
+            if person is not None:
+                if person not in night["participants"]:
+                    raise NightError("That person is not part of this movie night.")
+                profile = self.store.get(person)
+                chosen = options["people"].setdefault(person, {})
+                if "lists" in changes:
+                    known = {m["id"] for m in profile.lists()}
+                    chosen["lists"] = [i for i in dict.fromkeys(map(str, changes["lists"] or [])) if i in known]
+                if "services" in changes:
+                    known = set(profile.settings().subscriptions)
+                    chosen["services"] = [n for n in dict.fromkeys(map(str, changes["services"] or [])) if n in known]
+            self._save()
+        return self.view(night["code"], profile_id, with_films=False)
+
+    def start(self, code: str, profile_id: str) -> dict:
+        with self._lock:
+            night = self._host_lobby(code, profile_id)
+            deck, films = self._build(night)
+            if not deck:
+                raise NightError("No films match these choices.")
+            path = self._frozen_path(night["code"])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"deck": deck, "films": films}), encoding="utf-8")
+            tmp.replace(path)
+            self._frozen[night["code"]] = (deck, films)
+            self._deck_cache.pop(night["code"], None)
+            night["started"] = self.clock()
+            self._save()
+        return self.view(night["code"], profile_id)
+
     def answer(self, code: str, profile_id: str, key: str, yes: bool) -> dict:
         with self._lock:
             night = self._get(code, profile_id)
+            if not night["started"]:
+                raise NightError("The host hasn't started this movie night yet.")
             deck, _ = self._deck(night)
             mine = night["answers"][profile_id]
             if key not in deck:
@@ -239,15 +328,49 @@ class NightStore:
 
     # ------------------------------------------------------------- deck
     def _deck(self, night: dict) -> tuple[list[str], dict[str, dict]]:
-        """Film keys in swipe order, and the film details, for the current participants."""
+        """Film keys in swipe order, and the film details.
+
+        Fixed once the night has started; in the lobby a preview of what the
+        host's choices give.
+        """
+        code = night["code"]
+        if night["started"]:
+            if code not in self._frozen:
+                try:
+                    stored = json.loads(self._frozen_path(code).read_text(encoding="utf-8"))
+                    self._frozen[code] = (stored["deck"], stored["films"])
+                except (OSError, ValueError, KeyError):  # from before decks were fixed
+                    self._frozen[code] = self._build(night)
+            return self._frozen[code]
+        return self._build(night)
+
+    def _profiles(self, night: dict) -> list:
         profiles = []
         for pid in night["participants"]:
             try:
                 profiles.append(self.store.get(pid))
             except ProfileError:
                 continue
-        stamp = tuple(
-            (p.id, _mtime(p.results_path), _mtime(p.watchlist_path), _mtime(p.settings_path)) for p in profiles
+        return profiles
+
+    def _choice(self, night: dict, profile) -> tuple[list[str], list[str]]:
+        """List ids and services that count for this participant."""
+        chosen = self._options(night)["people"].get(profile.id, {})
+        lists = chosen.get("lists")
+        if lists is None:
+            lists = [m["id"] for m in profile.lists() if m["kind"] in SOURCE_KINDS]
+        services = chosen.get("services")
+        if services is None:
+            services = list(profile.settings().subscriptions)
+        return lists, services
+
+    def _build(self, night: dict) -> tuple[list[str], dict[str, dict]]:
+        profiles = self._profiles(night)
+        options = self._options(night)
+        choices = {p.id: self._choice(night, p) for p in profiles}
+        stamp = (json.dumps([options["free"], options["rent_buy"], choices], sort_keys=True),) + tuple(
+            (p.id, _mtime(p.results_path), _mtime(p.watchlist_path), _mtime(p.settings_path), _mtime(p.lists_path))
+            for p in profiles
         )
         if self.ratings is not None:
             stamp += (_mtime(self.ratings.path),)
@@ -255,39 +378,67 @@ class NightStore:
         if cached and cached[0] == stamp:
             return cached[1], cached[2]
 
+        services = {name for _, chosen in choices.values() for name in chosen}
+        any_service = not services  # nobody set subscriptions: any streaming service counts
+
+        def counts(offer: dict) -> bool:
+            kind = offer.get("type")
+            if kind == "flatrate":
+                return any_service or subscribed(offer.get("provider", ""), services)
+            return (kind in FREE_TYPES and options["free"]) or (kind in PAID_TYPES and options["rent_buy"])
+
         films: dict[str, dict] = {}
         for profile in profiles:
             results = profile.results()
             stored = results.get("films") or {}
             titles_language = (results.get("language") or "")[:2].lower()
-            settings = profile.settings()
-            show_rating = self.ratings is not None and self.wants_ratings(settings)
-            for entry in profile.watchlist_entries():
-                availability = stored.get(entry.key)
-                if not availability or not any(
-                    o.get("type") in STREAM_TYPES for o in availability.get("offers") or []
-                ):
-                    continue
-                film = films.get(entry.key)
-                if film is None:
-                    film = films[entry.key] = {
-                        "key": entry.key,
-                        "name": entry.name,
-                        "year": entry.year,
-                        "uri": entry.uri,
-                        "availability": availability,
-                        "titles_language": titles_language,  # of availability.title
-                        "rating": None,
-                        "on_lists_of": [],
-                    }
-                film["on_lists_of"].append(profile.name)
-                if film["rating"] is None and show_rating:
-                    url = film_url(entry.uri)
-                    rating = self.ratings.peek(url)[1] if url else None
-                    film["rating"] = rating.value if rating else None
+            show_rating = self.ratings is not None and self.wants_ratings(profile.settings())
+            by_list = profile.entries_by_list()
+            seen: set[str] = set()
+            for list_id in choices[profile.id][0]:
+                for entry in by_list.get(list_id, []):
+                    if entry.key in seen:
+                        continue
+                    seen.add(entry.key)
+                    availability = stored.get(entry.key)
+                    if not availability or not any(counts(o) for o in availability.get("offers") or []):
+                        continue
+                    film = films.get(entry.key)
+                    if film is None:
+                        film = films[entry.key] = {
+                            "key": entry.key,
+                            "name": entry.name,
+                            "year": entry.year,
+                            "uri": entry.uri,
+                            "availability": availability,
+                            "titles_language": titles_language,  # of availability.title
+                            "rating": None,
+                            "on_lists_of": [],
+                        }
+                    film["on_lists_of"].append(profile.name)
+                    if film["rating"] is None and show_rating:
+                        url = film_url(entry.uri)
+                        rating = self.ratings.peek(url)[1] if url else None
+                        film["rating"] = rating.value if rating else None
         deck = sorted(films, key=lambda k: _order(night["code"], k))
         self._deck_cache[night["code"]] = (stamp, deck, films)
         return deck, films
+
+    def _lobby(self, night: dict) -> dict:
+        """The host's choices, as everyone in the lobby sees them."""
+        options = self._options(night)
+        people = []
+        any_service = True
+        for profile in self._profiles(night):
+            lists, services = self._choice(night, profile)
+            any_service = any_service and not services
+            people.append({
+                "id": profile.id,
+                "name": profile.name,
+                "lists": [{**m, "on": m["id"] in lists} for m in profile.lists()],
+                "services": [{"name": n, "on": n in services} for n in profile.settings().subscriptions],
+            })
+        return {"free": options["free"], "rent_buy": options["rent_buy"], "any_service": any_service, "people": people}
 
     def _votes(self, night: dict) -> dict[str, list[str]]:
         """Film key -> participants (ids) who said yes."""
@@ -326,26 +477,30 @@ class NightStore:
                 key=lambda k: (-len(votes[k]), deck.index(k)),
             )
             mine = night["answers"][profile_id]
+            started = bool(night["started"])
             result = {
                 "code": night["code"],
+                "started": started,
                 "host": names.get(night["host"], ""),
                 "is_host": night["host"] == profile_id,
                 "expires_at": night["created"] + NIGHT_TTL,
-                "deck_version": hashlib.sha1("|".join(deck).encode()).hexdigest()[:12],
+                "deck_version": hashlib.sha1("|".join(deck).encode()).hexdigest()[:12] if started else "lobby",
                 "total": len(deck),
                 "participants": [
                     {"name": names[pid], "done": len(answered[pid]), "me": pid == profile_id}
                     for pid in night["participants"]
                 ],
                 # films I haven't answered, in swipe order
-                "queue": [k for k in deck if k not in answered[profile_id]],
+                "queue": [k for k in deck if k not in answered[profile_id]] if started else [],
                 "can_undo": bool(mine),
                 "matches": matches,
                 "votes": [
                     {"key": k, "yes": [names[p] for p in votes[k]], "count": len(votes[k])} for k in ranking
                 ],
             }
-            if with_films:
+            if not started:
+                result["lobby"] = self._lobby(night)
+            elif with_films:
                 result["films"] = films
                 result["provider_groups"] = {
                     o["provider"]: group_provider(o["provider"])

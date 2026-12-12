@@ -35,8 +35,11 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
   with the watchlist), or import lists from your Letterboxd export (.zip). Chips above the films
   choose which lists are shown; saved swipe results can be shown the same way.
 - **Movie night** (lightweight version): one person starts it and shares a 4-letter code, the
-  others join from their own profile. Everyone swipes the combined watchlists (streamable films)
-  on their own phone; a film everyone says yes to is a match. Ends after 24 hours.
+  others join from their own profile. Before starting, the host picks which lists of each person
+  and which of their streaming services count (default: watchlists, everyone's subscriptions and
+  free films; optionally films to rent or buy). After the start the deck is fixed and nobody can
+  join. Everyone swipes on their own phone; a film everyone says yes to is a match. Ends after
+  24 hours.
 - **Views**: poster cards (12 / 24 / 48 / 96 / all per page), a sortable table, and a *Services* view that counts how many of
   your watchlist films each service carries (useful for picking a subscription).
 - Results are cached for 24 h in `data/cache.json`. Use **Refresh availability** to fetch them again.

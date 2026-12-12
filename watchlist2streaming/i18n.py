@@ -128,10 +128,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "swipe_copy": "List as text",
         # movie night (lite version)
         "night_title": "🍿 Movie night",
-        "night_intro": (
-            "Swipe together: everyone swipes on their own phone, and a film everyone says yes to is a "
-            "match. The films come from all participants' watchlists (only ones you can stream)."
-        ),
         "night_start": "Start movie night",
         "night_code_placeholder": "Code",
         "night_join": "Join",
@@ -141,8 +137,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "night_leave_confirm": "Leave this movie night?",
         "night_matches": "Matches ({count})",
         "night_back": "Back to swiping",
-        "night_empty": "None of the participants' watchlists has a film you can stream yet.",
-        "night_on_lists": "📋 Watchlist of {names}",
         "night_match": "It's a match!",
         "night_match_note": "Everyone said yes.",
         "night_keep_swiping": "Keep swiping",
@@ -297,6 +291,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "list_import_button": "Import chosen lists",
         "list_import_done": "{count} list(s) imported.",
         "list_on": "📋 {names}",
+        "night_intro": "Swipe together: everyone swipes on their own phone, and a film everyone says yes to is a match. Whoever starts it chooses which lists and streaming services count before swiping begins.",
+        "night_empty": "No films in this movie night.",
+        "night_on_lists": "📋 On the lists of {names}",
+        "night_lobby_host": "Choose what goes into the deck, then start. Nobody can join or change anything after the start.",
+        "night_lobby_wait": "Waiting for {name} to start. This is what {name} chose:",
+        "night_opt_lists": "Lists",
+        "night_opt_services": "Streaming services",
+        "night_opt_no_services": "No subscriptions set.",
+        "night_opt_any_service": "No streaming service chosen, so every streaming service counts.",
+        "night_opt_free": "Free films (free or with ads)",
+        "night_opt_rent_buy": "Also films to rent or buy",
+        "night_deck_count": "{count} film(s) in the deck",
+        "night_begin": "Start swiping",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -407,10 +414,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "swipe_copy": "Liste als Text",
         # movie night (lite version)
         "night_title": "🍿 Filmabend",
-        "night_intro": (
-            "Gemeinsam swipen: Alle swipen auf dem eigenen Handy, und ein Film, zu dem alle Ja sagen, "
-            "ist ein Match. Die Filme kommen aus den Watchlists aller Teilnehmenden (nur streambare)."
-        ),
         "night_start": "Filmabend starten",
         "night_code_placeholder": "Code",
         "night_join": "Beitreten",
@@ -420,8 +423,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "night_leave_confirm": "Diesen Filmabend verlassen?",
         "night_matches": "Matches ({count})",
         "night_back": "Zurück zum Swipen",
-        "night_empty": "In den Watchlists der Teilnehmenden gibt es noch keinen streambaren Film.",
-        "night_on_lists": "📋 Watchlist von {names}",
         "night_match": "Es ist ein Match!",
         "night_match_note": "Alle haben Ja gesagt.",
         "night_keep_swiping": "Weiter swipen",
@@ -570,6 +571,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "list_import_button": "Gewählte Listen importieren",
         "list_import_done": "{count} Liste(n) importiert.",
         "list_on": "📋 {names}",
+        "night_intro": "Gemeinsam swipen: Alle swipen auf dem eigenen Handy, und ein Film, zu dem alle Ja sagen, ist ein Match. Wer den Filmabend startet, wählt vorher, welche Listen und Streamingdienste zählen.",
+        "night_empty": "Keine Filme in diesem Filmabend.",
+        "night_on_lists": "📋 Auf den Listen von {names}",
+        "night_lobby_host": "Wähle, was in den Stapel kommt, und starte dann. Nach dem Start kann niemand mehr beitreten oder etwas ändern.",
+        "night_lobby_wait": "Warten, bis {name} startet. Das hat {name} gewählt:",
+        "night_opt_lists": "Listen",
+        "night_opt_services": "Streamingdienste",
+        "night_opt_no_services": "Keine Abos eingetragen.",
+        "night_opt_any_service": "Kein Streamingdienst gewählt, daher zählt jeder Streamingdienst.",
+        "night_opt_free": "Kostenlose Filme (gratis oder mit Werbung)",
+        "night_opt_rent_buy": "Auch Filme zum Leihen oder Kaufen",
+        "night_deck_count": "{count} Film(e) im Stapel",
+        "night_begin": "Swipen starten",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

@@ -239,3 +239,11 @@ button.danger { background: #d4351c; border-color: #d4351c; color: #fff; }
 .admin-row summary { cursor: pointer; font-weight: 600; }
 .inline-form { display: flex; gap: 8px; margin-top: 8px; }
 .inline-form input { flex: 1; min-width: 0; }
+.swipe.lobby { display: grid; gap: 10px; justify-items: stretch; text-align: start; }
+.lobby .switch { justify-self: start; }
+.lobby > button.primary { justify-self: center; }
+.lobby-count { text-align: center; }
+.lobby-person { background: var(--panel); border-radius: 12px; padding: 8px 12px; }
+.lobby-person summary { font-weight: 600; cursor: pointer; }
+.lobby-person .title { display: block; margin: 8px 0 4px; font-size: .85rem; opacity: .8; }
+.lobby-count { font-weight: 600; margin: 4px 0 0; }
