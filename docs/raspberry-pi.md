@@ -162,7 +162,7 @@ journalctl -u watchlist2streaming -f
 ```
 
 ```bash
-cd ~/watchlist2streaming && git pull && sudo systemctl restart watchlist2streaming
+cd ~/watchlist2streaming && git fetch && git pull && sudo systemctl restart watchlist2streaming
 ```
 
 The first refresh of about 150 films takes a minute or two on a Pi Zero. Letterboxd ratings (if turned on in *Settings → Watchlist*) are
