@@ -53,7 +53,33 @@ CHANNELS_FILE = Path(__file__).with_name("youtube_channels.json")
 # where a film title can end inside a video title
 _SEPARATOR_RE = re.compile(r"\s*(?:\(|\[|\||｜|:|\s[-–—]\s|\s[-–—]$|,\s|\s/\s)")
 _YEAR_RE = re.compile(r"(?<!\d)(19\d\d|20\d\d)(?!\d)")
-_DURATION_RE = re.compile(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$")
+_DURATION_RE = re.compile(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)(?:[.,]\d+)?S)?$")
+
+# videos about a film rather than the film: checked in the video title after the film's title
+NOT_A_FILM = re.compile(r"\b(?:" + "|".join([
+    r"reviews?", r"film ?kritik", r"kritik", r"rezension", r"critique", r"recension[ei]?", r"resena", r"recensione",
+    r"reactions?", r"react(?:s|ing|ion)?", r"reaktion(?:en)?", r"reagier\w*", r"first time watching",
+    r"analys[ie]s", r"analyse", r"filmanalyse", r"explained", r"explanation", r"erklart", r"erklaert", r"erklarung",
+    r"ending", r"breakdown", r"recaps?", r"summary", r"summari[sz]ed", r"zusammenfassung", r"in \d+ minut\w*",
+    r"trailers?", r"teaser", r"featurette", r"making of", r"behind the scenes", r"hinter den kulissen",
+    r"deleted scenes?", r"bloopers?", r"outtakes", r"podcast", r"video essay", r"essay", r"commentary",
+    r"kommentar", r"easter eggs", r"fun facts", r"facts", r"fakten", r"top \d+", r"ranking", r"ranked",
+    r"parod(?:y|ie)", r"honest trailers?", r"fan ?film", r"soundtrack", r"filmmusik", r"score suite",
+    r"hor(?:spiel|buch)", r"hoer(?:spiel|buch)", r"audiobook", r"audio drama", r"let s play", r"gameplay",
+    r"walkthrough", r"livestream", r"stream highlights", r"unboxing", r"vlog",
+]) + r")\b")
+# YouTube's own store sells and rents films: never free
+STORE_CHANNEL_IDS = {"UClgRkhTL3_hImCAmdLfDE4g"}  # "YouTube Movies"; other languages by name
+_STORE_NAME_RE = re.compile(r"^youtube (?:movies|filme|films|film|peliculas|movies and tv|filme and serien)\b")
+
+
+def is_store_channel(channel_id: str | None, name: str | None = "") -> bool:
+    return (channel_id or "") in STORE_CHANNEL_IDS or bool(_STORE_NAME_RE.match(normalize(name or "")))
+
+
+def about_the_film(rest_of_title: str) -> bool:
+    """True if the rest of a video title (after the film's title) says it's a review, trailer, ..."""
+    return bool(NOT_A_FILM.search(normalize(rest_of_title)))
 
 
 class YouTubeError(Exception):
@@ -168,6 +194,8 @@ def _films(
             if not available_in(item, country):
                 continue
             snippet = item.get("snippet") or {}
+            if is_store_channel(snippet.get("channelId"), snippet.get("channelTitle")):
+                continue  # films to buy or rent
             films.append({
                 "id": item["id"],
                 "title": snippet.get("title", ""),
@@ -274,9 +302,13 @@ class Matcher:
     def __init__(self, videos: Iterable[dict]) -> None:
         self._by_head: dict[str, list[dict]] = {}
         for video in videos:
-            years = [int(y) for y in _YEAR_RE.findall(video.get("title", ""))]
-            for head in title_heads(video.get("title", "")):
-                self._by_head.setdefault(head, []).append({**video, "years": years})
+            if is_store_channel(video.get("channel_id"), video.get("channel")):
+                continue
+            title = video.get("title", "")
+            years = [int(y) for y in _YEAR_RE.findall(title)]
+            normalized = normalize(title)
+            for head in title_heads(title):
+                self._by_head.setdefault(head, []).append({**video, "years": years, "_norm": normalized})
 
     def find(self, titles: Iterable[str | None], year: int | None) -> dict | None:
         for title in titles:
@@ -287,7 +319,9 @@ class Matcher:
                 years = video["years"]
                 if year and years and not any(abs(y - year) <= 1 for y in years):
                     continue  # another film with the same title
-                return video
+                if about_the_film(video["_norm"][len(key):]):
+                    continue  # a review, trailer, reaction, ...
+                return {k: v for k, v in video.items() if k != "_norm"}
         return None
 
 
@@ -332,7 +366,24 @@ class YouTubeSource:
         self._lock = threading.RLock()
         self._data = self._read(self.path)
         self._state = self._read(self.state_path)
+        self._forget_store_channel()
         self._matcher = Matcher(self._data.get("videos") or [])
+
+    def _forget_store_channel(self) -> None:
+        """Suggestions and finds from YouTube's store (from before it was left out) go."""
+        changed = False
+        suggestions = self._state.get("suggestions", {})
+        for channel_id in [c for c, x in suggestions.items() if is_store_channel(c, x.get("name"))]:
+            del suggestions[channel_id]
+            changed = True
+        for record in self._state.get("films", {}).values():
+            video = record.get("video")
+            if video and (is_store_channel(video.get("channel_id"), video.get("channel"))
+                          or about_the_film(video.get("title", ""))):
+                record["video"] = None
+                changed = True
+        if changed:
+            self._save_state()
 
     # ------------------------------------------------------------- storage
     @staticmethod
@@ -517,6 +568,8 @@ class YouTubeSource:
     # ------------------------------------------------------------- admin choices
     def trust(self, channel_id: str) -> None:
         with self._lock:
+            if is_store_channel(channel_id):
+                raise YouTubeError("YouTube's own store sells and rents films; they aren't free.")
             suggestion = self._section("suggestions", {}).pop(channel_id, None)
             if suggestion is None:
                 raise YouTubeError("No suggestion for this channel.")
@@ -576,7 +629,7 @@ class YouTubeSource:
                         "url": f"https://www.youtube.com/channel/{cid}",
                         "films": [
                             {"name": f["name"], "year": f["year"], "url": video_url(f["video"]["id"]),
-                             "title": f["video"]["title"]}
+                             "title": f["video"]["title"], "minutes": f["video"].get("minutes")}
                             for f in s["films"].values()
                         ],
                     }

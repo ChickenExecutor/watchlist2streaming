@@ -1483,7 +1483,8 @@ function youtubeAdmin(p) {
             h("a", { href: x.url, target: "_blank", rel: "noopener noreferrer" }, x.name),
             h("ul", {}, x.films.map((f) => h("li", {},
               h("a", { href: f.url, target: "_blank", rel: "noopener noreferrer", title: f.title },
-                `${f.name} (${f.year || "?"})`)))),
+                `${f.name} (${f.year || "?"})`),
+              f.minutes ? h("small", {}, ` · ${f.title} · ${Math.floor(f.minutes / 60)}:${String(f.minutes % 60).padStart(2, "0")} h`) : null))),
             h("div", { class: "row-buttons" },
               h("button", { class: "primary", onclick: () => run("/trust", x.channel_id, t("yt_trusted", { name: x.name })) }, t("yt_trust")),
               h("button", { onclick: () => run("/ignore", x.channel_id) }, t("yt_ignore"))))))

@@ -143,6 +143,22 @@ def test_scan_keeps_full_films_that_play_in_germany():
     assert [c[0] for c in session.calls] == ["channels", "playlistItems", "playlistItems", "videos", "channels"]
 
 
+def test_reviews_trailers_and_the_store_are_left_out():
+    matcher = youtube.Matcher([
+        {"id": "r", "title": "Heat (1995) | Filmkritik"},
+        {"id": "x", "title": "HEAT - Reaction!!"},
+        {"id": "e", "title": "Heat – Ending Explained"},
+        {"id": "s", "title": "Heat", "channel": "YouTube Filme & Serien", "channel_id": "UCstore"},
+        {"id": "m", "title": "Heat", "channel": "Some name", "channel_id": "UClgRkhTL3_hImCAmdLfDE4g"},
+        {"id": "o", "title": "The Interview (Komödie, ganzer Film)"},
+        {"id": "b", "title": "Berlin Ost | Ganzer Film"},
+    ])
+    assert matcher.find(["Heat"], 1995) is None
+    assert matcher.find(["The Interview"], 2014)["id"] == "o"  # the word is the film's title
+    assert matcher.find(["Berlin Ost"], 1990)["id"] == "b"
+    assert youtube.parse_duration("PT1H2M3.5S") == pytest.approx(62.06, abs=0.01)
+
+
 def test_sources_from_links_handles_and_playlists():
     assert youtube.parse_source("netzkino") == {"handle": "netzkino"}
     assert youtube.parse_source("@netzkino") == {"handle": "netzkino"}
@@ -387,6 +403,18 @@ def test_refresh_jobs_search_films_nobody_can_watch(tmp_path):
     gone_girl = next(c for c in searched if c[0] == "gone girl|2014")
     assert gone_girl[1:3] == ("Gone Girl", 2014) and "Gone Girl" in gone_girl[3]
     assert jobs.status(anna.id)["state"] == "queued"  # gets the YouTube offer
+
+
+def test_the_store_is_never_suggested_or_trusted(tmp_path):
+    (tmp_path / "youtube_state.json").write_text(json.dumps({
+        "suggestions": {"UCstore": {"name": "YouTube Movies", "films": {}}},
+        "films": {"heat|1995": {"checked": "2026-12-01T00:00:00", "video": {
+            "id": "h", "title": "Heat", "channel": "YouTube Filme & Serien", "channel_id": "UCstore"}}},
+    }), encoding="utf-8")
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [])
+    assert source.status()["suggestions"] == [] and source.status()["films"] == 0
+    with pytest.raises(youtube.YouTubeError):
+        source.trust("UClgRkhTL3_hImCAmdLfDE4g")
 
 
 def test_admins_trust_or_ignore_suggested_channels(tmp_path):
