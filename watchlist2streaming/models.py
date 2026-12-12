@@ -61,13 +61,15 @@ class Availability:
     link: str | None = None
     offers: list[Offer] = field(default_factory=list)
     error: str | None = None
+    ref: str | None = None  # the data source's own id for the film, to fetch other languages
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict) -> "Availability":
-        data = dict(data)
+        known = cls.__dataclass_fields__
+        data = {k: v for k, v in data.items() if k in known}
         data["offers"] = [Offer(**o) for o in data.get("offers", [])]
         return cls(**data)
 

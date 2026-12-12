@@ -27,16 +27,30 @@ class AvailabilityCache:
     def get(self, key: str) -> Availability | None:
         with self._lock:
             item = self._data.get(key)
-        if not item or time.time() - item.get("t", 0) > self.ttl:
-            return None
-        try:
-            return Availability.from_dict(item["data"])
-        except (KeyError, TypeError):
-            return None
+        return self._fresh(item)[0] if item else None
 
-    def set(self, key: str, value: Availability) -> None:
+    def _fresh(self, item: dict) -> tuple[Availability | None, float]:
+        stamp = item.get("t", 0)
+        if time.time() - stamp > self.ttl:
+            return None, stamp
+        try:
+            return Availability.from_dict(item["data"]), stamp
+        except (KeyError, TypeError):
+            return None, stamp
+
+    def fresh_items(self, prefix: str = ""):
+        """Yield (key, availability, time stored) for entries that have not expired."""
         with self._lock:
-            self._data[key] = {"t": time.time(), "data": value.to_dict()}
+            items = [(k, v) for k, v in self._data.items() if k.startswith(prefix)]
+        for key, item in items:
+            value, stamp = self._fresh(item)
+            if value is not None:
+                yield key, value, stamp
+
+    def set(self, key: str, value: Availability, stamp: float | None = None) -> None:
+        """Store a result. `stamp` backdates it, e.g. for offers copied from an older lookup."""
+        with self._lock:
+            self._data[key] = {"t": time.time() if stamp is None else stamp, "data": value.to_dict()}
 
     def save(self) -> None:
         with self._lock:

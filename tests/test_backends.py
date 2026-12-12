@@ -92,6 +92,14 @@ def test_tmdb_german_titles_but_english_search():
     assert session.calls[1][2]["params"]["append_to_response"] == "watch/providers"
 
 
+def test_tmdb_title_only_lookup():
+    session = FakeSession(tmdb_handler)
+    assert TMDBBackend("k", session=session).lookup("The Silence of the Lambs", 1991).ref == "274"
+    local = TMDBBackend("k", language="de-DE", session=session).localize("274")
+    assert local == {"title": "Das Schweigen der Lämmer", "poster": "https://image.tmdb.org/t/p/w342/de-DE.jpg"}
+    assert "append_to_response" not in session.calls[-1][2]["params"]  # no watch providers
+
+
 def test_tmdb_v4_token_uses_bearer_header():
     session = FakeSession(tmdb_handler)
     TMDBBackend("eyJhbGciOi.token", session=session).lookup("The Silence of the Lambs", 1991)
@@ -197,6 +205,30 @@ def test_justwatch_asks_in_the_chosen_language_and_falls_back_to_english():
 
     assert JustWatchBackend(language="fa", session=session).lookup("Heat", 1995).found
     assert [c[2]["json"]["variables"]["language"] for c in session.calls[-2:]] == ["fa", "en"]
+
+
+def test_justwatch_title_only_lookup():
+    answers = {
+        "GetSearchTitles": JW_RESPONSE,
+        "GetTitleNode": {"data": {"node": {"content": {"title": "Heat (fr)", "posterUrl": "/poster/9/s332/heat.jpg"}}}},
+    }
+    session = FakeSession(lambda m, u, k: FakeResponse(answers[k["json"]["operationName"]]))
+    backend = JustWatchBackend(language="fr", session=session)
+    assert backend.lookup("Heat", 1995).ref == "tm1"
+    assert backend.localize("tm1") == {"title": "Heat (fr)", "poster": "https://images.justwatch.com/poster/9/s332/heat.jpg"}
+    sent = session.calls[-1][2]["json"]
+    assert "offers" not in sent["query"] and sent["variables"] == {"id": "tm1", "country": "DE", "language": "fr"}
+
+    # if JustWatch refuses the query, the backend stops asking (lookups take over)
+    answers["GetTitleNode"] = {"errors": [{"message": "Unknown type MovieOrShow"}]}
+    for _ in range(2):
+        try:
+            backend.localize("tm1")
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("expected RuntimeError")
+    assert sum(c[2]["json"]["operationName"] == "GetTitleNode" for c in session.calls) == 2
 
 
 def test_backend_language():

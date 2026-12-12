@@ -22,6 +22,10 @@ class Backend(Protocol):
     def lookup(self, title: str, year: int | None) -> Availability:
         """Find the film and return its offers in the configured country."""
 
+    # Optional: def localize(self, ref: str) -> dict
+    #   Title ("title") and poster ("poster") of a film found earlier (Availability.ref)
+    #   in the configured language, without looking up its offers again.
+
 
 def normalize_title(title: str) -> str:
     text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()

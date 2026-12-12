@@ -18,6 +18,41 @@ def cache_key(backend: Backend, entry: WatchlistEntry) -> str:
     return f"{backend.id}:{country}:{language}:{entry.key}"
 
 
+def _other_languages(
+    backend: Backend, cache: AvailabilityCache, wanted: set[str]
+) -> dict[str, tuple[Availability, float]]:
+    """Fresh cached results for these entry keys in another language, newest first."""
+    prefix = f"{backend.id}:{getattr(backend, 'country', '')}:"
+    own = getattr(backend, "language", "")
+    found: dict[str, tuple[Availability, float]] = {}
+    for key, value, stamp in cache.fresh_items(prefix):
+        language, _, entry_key = key[len(prefix):].partition(":")
+        if language == own or entry_key not in wanted or value.error:
+            continue
+        if entry_key not in found or stamp > found[entry_key][1]:
+            found[entry_key] = (value, stamp)
+    return found
+
+
+def _localized(backend: Backend, base: Availability) -> Availability:
+    """`base` (another language) with its title and poster in the backend's language.
+
+    Availability does not depend on the language, so the offers are kept.
+    """
+    if not base.found:
+        return base
+    local = backend.localize(base.ref)
+    return Availability(
+        found=True,
+        title=local.get("title") or base.title,
+        year=base.year,
+        poster=local.get("poster") or base.poster,
+        link=base.link,
+        offers=base.offers,
+        ref=base.ref,
+    )
+
+
 def lookup_all(
     entries: list[WatchlistEntry],
     backend: Backend,
@@ -27,7 +62,11 @@ def lookup_all(
     max_workers: int = 6,
     progress: ProgressCallback | None = None,
 ) -> dict[str, Availability]:
-    """Return availability per entry key. Failed lookups are reported, not cached."""
+    """Return availability per entry key. Failed lookups are reported, not cached.
+
+    A film already looked up in another language (and still fresh) only gets its title
+    fetched again, when the backend can do that (`localize`).
+    """
     results: dict[str, Availability] = {}
     todo: list[WatchlistEntry] = []
     for entry in entries:
@@ -42,20 +81,30 @@ def lookup_all(
     if progress and todo:
         progress(done, total, todo[0])
 
-    def work(entry: WatchlistEntry) -> Availability:
+    others: dict[str, tuple[Availability, float]] = {}
+    if todo and cache is not None and not refresh and hasattr(backend, "localize"):
+        others = _other_languages(backend, cache, {e.key for e in todo})
+
+    def work(entry: WatchlistEntry) -> tuple[Availability, float | None]:
+        base = others.get(entry.key)
+        if base is not None and (base[0].ref or not base[0].found):
+            try:
+                return _localized(backend, base[0]), base[1]  # keeps the time of the real check
+            except Exception:  # fall back to a full lookup
+                pass
         try:
-            return backend.lookup(entry.name, entry.year)
+            return backend.lookup(entry.name, entry.year), None
         except Exception as exc:  # network, API changes, ...
-            return Availability.failed(f"{type(exc).__name__}: {exc}")
+            return Availability.failed(f"{type(exc).__name__}: {exc}"), None
 
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         futures = {pool.submit(work, entry): entry for entry in todo}
         for future in as_completed(futures):
             entry = futures[future]
-            result = future.result()
+            result, stamp = future.result()
             results[entry.key] = result
             if cache is not None and result.error is None:
-                cache.set(cache_key(backend, entry), result)
+                cache.set(cache_key(backend, entry), result, stamp)
             done += 1
             if progress:
                 progress(done, total, entry)

@@ -96,3 +96,70 @@ def test_included_in_subscription_and_coverage():
     assert included_in_subscription(rows[0], {"Disney Plus", "Netflix"}) == ["Disney Plus"]
     assert included_in_subscription(rows[0], {"Amazon Video"}) == []  # renting isn't included
     assert provider_coverage(rows) == [("Disney Plus", 1), ("Netflix", 1)]
+
+
+class LanguageBackend:
+    """Titles per language; counts full lookups and title-only lookups."""
+
+    id = "fake"
+    country = "DE"
+
+    def __init__(self, language, broken_localize=False):
+        self.language = language
+        self.lookups = []
+        self.localized = []
+        self.broken_localize = broken_localize
+
+    def lookup(self, title, year):
+        self.lookups.append(title)
+        if title == "Nothing":
+            return Availability.not_found()
+        return Availability(found=True, title=f"{title} [{self.language}]", year=year,
+                            offers=[Offer("Netflix", "flatrate")], ref=title.lower())
+
+    def localize(self, ref):
+        self.localized.append(ref)
+        if self.broken_localize:
+            raise ConnectionError("offline")
+        return {"title": f"{ref.title()} [{self.language}]"}
+
+
+def test_language_change_fetches_only_titles(tmp_path):
+    entries = [entry("Heat"), entry("Nothing")]
+    cache = AvailabilityCache(tmp_path / "cache.json")
+    lookup_all(entries, LanguageBackend("en"), cache)
+    first_check = {k: t for k, _, t in cache.fresh_items()}
+
+    french = LanguageBackend("fr")
+    results = lookup_all(entries, french, cache)
+    assert french.lookups == [] and french.localized == ["heat"]
+    heat = results[entries[0].key]
+    assert heat.title == "Heat [fr]" and heat.offers == [Offer("Netflix", "flatrate")] and heat.ref == "heat"
+    assert not results[entries[1].key].found
+    # the copied offers keep the time they were really checked, so they still expire on time
+    stamps = {k: t for k, _, t in cache.fresh_items()}
+    assert stamps["fake:DE:fr:heat|2000"] == first_check["fake:DE:en:heat|2000"]
+
+    # a forced refresh looks everything up again
+    forced = LanguageBackend("fr")
+    lookup_all(entries, forced, cache, refresh=True)
+    assert sorted(forced.lookups) == ["Heat", "Nothing"] and forced.localized == []
+
+
+def test_title_only_lookup_falls_back_to_a_full_lookup(tmp_path):
+    entries = [entry("Heat")]
+    cache = AvailabilityCache(tmp_path / "cache.json")
+    lookup_all(entries, LanguageBackend("en"), cache)
+    german = LanguageBackend("de", broken_localize=True)
+    results = lookup_all(entries, german, cache)
+    assert german.localized == ["heat"] and german.lookups == ["Heat"]
+    assert results[entries[0].key].title == "Heat [de]"
+
+
+def test_old_cache_entries_without_ref_are_looked_up_fully(tmp_path):
+    entries = [entry("Heat")]
+    cache = AvailabilityCache(tmp_path / "cache.json")
+    cache.set("fake:DE:en:heat|2000", Availability(True, title="Heat", offers=[]))
+    italian = LanguageBackend("it")
+    lookup_all(entries, italian, cache)
+    assert italian.lookups == ["Heat"] and italian.localized == []
