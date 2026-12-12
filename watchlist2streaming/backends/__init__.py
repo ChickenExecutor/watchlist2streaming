@@ -9,7 +9,19 @@ BACKEND_IDS = ("tmdb", "justwatch")  # the first one is the default
 __all__ = ["Backend", "BACKEND_IDS", "JustWatchBackend", "TMDBBackend", "make_backend"]
 
 
-TMDB_LANGUAGES = {"en": "en-US", "de": "de-DE"}
+TMDB_LANGUAGES = {
+    "en": "en-US",
+    "de": "de-DE",
+    "fr": "fr-FR",
+    "es": "es-ES",
+    "it": "it-IT",
+    "nl": "nl-NL",
+    "pt": "pt-BR",
+    "uk": "uk-UA",
+    "ru": "ru-RU",
+    "ar": "ar-SA",
+    "fa": "fa-IR",
+}
 
 
 def make_backend(

@@ -22,7 +22,7 @@ class FakeBackend:
 
     def lookup(self, title, year):
         offers = [Offer("Netflix", "flatrate")] if "Psycho" in title else [Offer("Apple TV", "rent", 3.99)]
-        localized = f"{title} (DE)" if self.language == "de" else title
+        localized = f"{title} ({self.language.upper()})" if self.language != "en" else title
         return Availability(found=True, title=localized, year=year, offers=offers)
 
 
@@ -128,6 +128,26 @@ def test_german_interface_and_titles(app, tmp_path):
     assert any("American Psycho (DE)" in m.value for m in app.markdown)
     assert any(c.value == "American Psycho" for c in app.caption)
     assert '"language": "de"' in (tmp_path / "settings.json").read_text()
+
+
+def test_more_languages_and_right_to_left(app, tmp_path):
+    shutil.copy(SAMPLE_CSV, tmp_path / "watchlist.csv")
+    app.run()
+    app.selectbox(key="language").set_value("ar").run()
+    assert not app.exception
+    metrics = {m.label: m.value for m in app.metric}
+    assert metrics["أفلام في قائمة المشاهدة"] == "7"
+    assert any("direction: rtl" in m.value for m in app.markdown)
+    # TMDB answers in the chosen language
+    assert any("American Psycho (AR)" in m.value for m in app.markdown)
+
+    # JustWatch only knows German titles, so other languages keep Letterboxd's title
+    app.selectbox(key="language").set_value("fr").run()
+    app.radio(key="backend").set_value("justwatch").run()
+    assert not app.exception
+    assert not any("direction: rtl" in m.value for m in app.markdown)
+    assert not any("American Psycho (" in m.value for m in app.markdown)
+    assert any("**American Psycho**" in m.value for m in app.markdown)
 
 
 def test_films_per_page(app, tmp_path):

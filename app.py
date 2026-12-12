@@ -30,7 +30,7 @@ from watchlist2streaming.filters import (
     provider_coverage,
 )
 from watchlist2streaming.grouping import group_availability, group_names, group_provider
-from watchlist2streaming.i18n import LANGUAGES, translator
+from watchlist2streaming.i18n import LANGUAGES, is_rtl, translator
 from watchlist2streaming.models import OFFER_TYPES, Offer
 from watchlist2streaming.service import lookup_all
 from watchlist2streaming.settings import Settings
@@ -138,8 +138,12 @@ def rating_html(row: Row) -> str:
 
 
 def display_title(row: Row) -> str:
-    """Letterboxd's (English) title, or the localized title from the data source in German."""
-    if language != "en" and row.availability.found and row.availability.title:
+    """Letterboxd's (English) title, or the data source's title in the chosen language.
+
+    TMDB answers in the chosen language; JustWatch always answers in German.
+    """
+    localized = language == "de" or (language != "en" and backend_id == "tmdb")
+    if localized and row.availability.found and row.availability.title:
         return row.availability.title
     return row.entry.name
 
@@ -150,7 +154,7 @@ settings = load_settings()
 with st.sidebar:
     language_ids = list(LANGUAGES)
     language = st.selectbox(
-        "🌐 Language / Sprache",
+        "🌐 Language",
         language_ids,
         index=language_ids.index(settings.language) if settings.language in language_ids else 0,
         format_func=LANGUAGES.get,
@@ -161,6 +165,16 @@ with st.sidebar:
         save_settings()
 
 t = translator(language)
+if is_rtl(language):
+    st.markdown(
+        """
+        <style>
+        [data-testid="stMain"], [data-testid="stSidebarContent"] { direction: rtl; text-align: right; }
+        .w2s-chip { direction: ltr; }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 # --------------------------------------------------------------------- sidebar: watchlist
 with st.sidebar:

@@ -70,17 +70,22 @@ function toast(message) {
   setTimeout(() => el.remove(), 2500);
 }
 
+// Locale for dates and prices: English uses day-first dates and euro formatting like Ireland.
+function intlLocale() {
+  return { en: "en-GB", de: "de-DE" }[state.lang] || state.lang;
+}
+
 function formatDate(iso) {
   if (!iso) return "";
   const d = new Date(iso);
-  return isNaN(d) ? iso : d.toLocaleString(state.lang === "de" ? "de-DE" : "en-GB", {
+  return isNaN(d) ? iso : d.toLocaleString(intlLocale(), {
     dateStyle: "medium", timeStyle: "short",
   });
 }
 
 function priceLabel(offer) {
   if (offer.price === null || offer.price === undefined) return "";
-  return new Intl.NumberFormat(state.lang === "de" ? "de-DE" : "en-IE", {
+  return new Intl.NumberFormat(state.lang === "en" ? "en-IE" : intlLocale(), {
     style: "currency", currency: offer.currency || "EUR",
   }).format(offer.price);
 }
@@ -114,8 +119,7 @@ async function api(method, path, body, raw = false) {
 /* ------------------------------------------------------------------ start */
 async function init() {
   [state.config, state.strings] = await Promise.all([api("GET", "/config"), api("GET", "/i18n")]);
-  if (!state.strings[state.lang]) state.lang = "en";
-  document.documentElement.lang = state.lang;
+  setLanguage(state.strings[state.lang] ? state.lang : "en");
   if (state.config.auth_required && !state.config.authenticated) return renderLogin();
   await loadProfiles();
 }
@@ -131,6 +135,7 @@ function setLanguage(lang) {
   state.lang = lang;
   localStorage.setItem("w2s.lang", lang);
   document.documentElement.lang = lang;
+  document.documentElement.dir = (state.config?.rtl_languages || []).includes(lang) ? "rtl" : "ltr";
 }
 
 /* ------------------------------------------------------------------ login + profiles */
@@ -167,7 +172,9 @@ function renderProfileChooser() {
       return;
     }
     try {
-      const profile = await api("POST", "/profiles", { name: name.value, password: password.value });
+      const profile = await api("POST", "/profiles", {
+        name: name.value, password: password.value, language: state.lang,
+      });
       await openProfile(profile.id);
     } catch (e) {
       error.textContent = e.message;
@@ -418,7 +425,9 @@ async function setSimplify(on) {
 /* ------------------------------------------------------------------ filtering (mirrors filters.py) */
 function displayTitle(film) {
   const a = film.availability;
-  return state.lang !== "en" && a && a.found && a.title ? a.title : film.name;
+  // the data source's title only when it is in the interface language (JustWatch: German only)
+  const localized = state.lang !== "en" && state.profile?.titles_language === state.lang;
+  return localized && a && a.found && a.title ? a.title : film.name;
 }
 
 function offerPasses(offer, f, subs) {

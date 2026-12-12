@@ -27,7 +27,7 @@ from typing import Any
 
 from .. import backends
 from ..cache import AvailabilityCache
-from ..i18n import LANGUAGES, STRINGS
+from ..i18n import LANGUAGES, RTL_LANGUAGES, STRINGS
 from ..watchlist import WatchlistError
 from ..ratings import RatingCache, film_url
 from .jobs import JobRunner, needs_refresh, wants_ratings
@@ -176,6 +176,7 @@ class App:
             "auth_required": bool(self.password),
             "authenticated": authenticated,
             "languages": LANGUAGES,
+            "rtl_languages": sorted(RTL_LANGUAGES),
             "backends": available,
             "all_backends": list(backends.BACKEND_IDS),
         }
@@ -217,6 +218,8 @@ class App:
             "provider_groups": groups,
             "films": films,
             "refreshed_at": results.get("refreshed_at"),
+            # language of the data source's titles ("de" for JustWatch, the profile's for TMDB)
+            "titles_language": (results.get("language") or "")[:2].lower(),
             "status": self.jobs.status(profile.id),
             "nights": self.nights.nights_of(profile.id),
         }
@@ -375,6 +378,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST":
                 body = self._json_body()
                 profile = app.store.create(str(body.get("name", "")), body.get("password", ""))
+                if body.get("language") in LANGUAGES:  # start in the language the page is shown in
+                    app.update_settings(profile.id, {"language": body["language"]})
                 cookie = self._cookie(
                     app.profile_cookie_name(profile.id), app.profile_token(profile), PROFILE_COOKIE_DAYS * 86400
                 )

@@ -10,8 +10,12 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
     from JustWatch, but without prices or per-service links.
   - **JustWatch**: no key needed, shows **rent/buy prices** and **direct links** to each service.
     It uses JustWatch's unofficial API, so it can break without notice.
-- **English or German interface** (sidebar, top). In German, cards show the German film title,
-  with the Letterboxd title underneath.
+- **11 interface languages** (sidebar, top): English, German, French, Spanish, Italian, Dutch,
+  Portuguese, Ukrainian, Russian, Arabic and Persian (Arabic and Persian are laid out right to
+  left). With TMDB, cards show the film title in the chosen language, with the Letterboxd title
+  underneath; JustWatch only has German titles, so it does this in German only. The translations
+  other than German were machine-written: corrections from native speakers are welcome
+  (`watchlist2streaming/locales/<code>.json`).
 - **Search** by title or year.
 - **Filters**: offer type (subscription / free / free with ads / rent / buy), specific services,
   and **only my subscriptions**.
@@ -118,7 +122,8 @@ watchlist2streaming/
   grouping.py                   "Simplify services" grouping (Amazon Channels etc.)
   ratings.py                    Letterboxd average ratings (cached for a week)
   swipe.py                      the swipe deck
-  i18n.py                       English and German interface texts
+  i18n.py                       interface texts (English, German) and language list
+  locales/*.json                the other languages
   web/                          lightweight version: server.py (HTTP + JSON API), jobs.py
                                 (background refreshes), store.py (profiles), nights.py (movie
                                 night), static/ (web page)

@@ -85,8 +85,10 @@ def test_profiles_upload_and_refresh(web):
     assert session.post(base + "/api/profiles", json={"name": "Anna Müller", "password": "pw1234"}).json() == {
         "id": "anna-muller", "name": "Anna Müller"}
     assert session.post(base + "/api/profiles", json={"name": "anna müller", "password": "pw1234"}).status_code == 400
-    session.post(base + "/api/profiles", json={"name": "Ben", "password": "pw1234"})
+    session.post(base + "/api/profiles", json={"name": "Ben", "password": "pw1234", "language": "ar"})
     assert [p["id"] for p in session.get(base + "/api/profiles").json()] == ["anna-muller", "ben"]
+    assert session.get(base + "/api/profiles/ben").json()["settings"]["language"] == "ar"
+    assert session.get(base + "/api/profiles/anna-muller").json()["settings"]["language"] == "en"
     assert session.get(base + "/api/profiles/nobody").status_code == 404
 
     url = base + "/api/profiles/anna-muller"
@@ -114,7 +116,7 @@ def test_settings_validation(web):
     }).json()
     assert saved["subscriptions"] == ["Disney Plus", "Netflix", "netflix"]  # sorted case-insensitively, stable
     assert saved["language"] == "de" and saved["page_size"] == 48 and saved["last_sync"] == ""
-    assert session.put(url, json={"language": "fr"}).status_code == 400
+    assert session.put(url, json={"language": "xx"}).status_code == 400
     assert session.put(url, json={"backend": "evil"}).status_code == 400
     assert session.put(url, json={"letterboxd_user": "../admin"}).status_code == 400
     assert session.put(url, json={"page_size": 7}).json()["page_size"] == 24
@@ -193,6 +195,36 @@ def test_tmdb_offered_and_used_when_key_is_set(tmp_path):
     jobs.run("anna")
     assert seen[-1] == ("tmdb", "dummy-key", "de")
     assert store.get("anna").results()["backend"] == "tmdb"
+
+
+def test_more_languages_and_title_language(tmp_path):
+    from watchlist2streaming.backends import TMDB_LANGUAGES
+
+    def factory(backend_id, *, tmdb_key="", country="DE", language="en"):
+        # like make_backend: TMDB in the profile's language, JustWatch always German
+        return FakeBackend(TMDB_LANGUAGES[language] if backend_id == "tmdb" else "de")
+
+    store = ProfileStore(tmp_path)
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), factory,
+                     tmdb_key="dummy-key", refresh_hour=None)
+    app = App(tmp_path, tmdb_key="dummy-key", jobs=jobs)
+    config = app.config(True)
+    assert {"fr", "es", "it", "nl", "pt", "uk", "ru", "ar", "fa"} <= set(config["languages"])
+    assert config["rtl_languages"] == ["ar", "fa"]
+
+    store.create("Anna", "pw1234").save_watchlist(SAMPLE_CSV.read_bytes())
+    app.update_settings("anna", {"backend": "tmdb", "language": "fa"})
+    jobs.run("anna")
+    assert app.profile_view("anna")["titles_language"] == "fa"
+
+    app.update_settings("anna", {"language": "uk"})
+    assert needs_refresh(store.get("anna"))  # TMDB titles are fetched again in Ukrainian
+    app.update_settings("anna", {"backend": "justwatch"})
+    jobs.run("anna")
+    assert app.profile_view("anna")["titles_language"] == "de"
+
+    with pytest.raises(ValueError):
+        app.update_settings("anna", {"language": "xx"})
 
 
 def test_load_env_file(tmp_path, monkeypatch):
