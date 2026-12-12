@@ -82,21 +82,21 @@ class JustWatchBackend:
     def __init__(
         self,
         country: str = "DE",
-        language: str = "de",
+        language: str = "de",  # language of the titles; offers depend on the country only
         session: requests.Session | None = None,
     ) -> None:
         self.country = country
         self.language = language
         self.session = session or new_session()
 
-    def _search(self, title: str) -> list[Candidate]:
+    def _query(self, title: str, language: str) -> dict:
         payload = {
             "operationName": "GetSearchTitles",
             "query": QUERY,
             "variables": {
                 "searchTitlesFilter": {"searchQuery": title, "objectTypes": ["MOVIE"]},
                 "country": self.country,
-                "language": self.language,
+                "language": language,
                 "first": 8,
                 "offerFilter": {"bestOnly": True},
             },
@@ -105,6 +105,16 @@ class JustWatchBackend:
         data = response.json()
         if data.get("errors"):
             raise RuntimeError(f"JustWatch API error: {data['errors'][0].get('message')}")
+        return data
+
+    def _search(self, title: str) -> list[Candidate]:
+        try:
+            data = self._query(title, self.language)
+        except RuntimeError:
+            if self.language == "en":
+                raise
+            # JustWatch may not have titles in every language: ask in English instead
+            data = self._query(title, "en")
         edges = (((data.get("data") or {}).get("popularTitles") or {}).get("edges")) or []
         candidates = []
         for i, edge in enumerate(edges):

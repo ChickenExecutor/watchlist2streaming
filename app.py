@@ -138,11 +138,8 @@ def rating_html(row: Row) -> str:
 
 
 def display_title(row: Row) -> str:
-    """Letterboxd's (English) title, or the data source's title in the chosen language.
-
-    TMDB answers in the chosen language; JustWatch always answers in German.
-    """
-    localized = language == "de" or (language != "en" and backend_id == "tmdb")
+    """Letterboxd's (English) title, or the data source's title in the chosen language."""
+    localized = language != "en" and getattr(backend, "language", "")[:2] == language
     if localized and row.availability.found and row.availability.title:
         return row.availability.title
     return row.entry.name
