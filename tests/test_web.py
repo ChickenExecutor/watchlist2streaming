@@ -613,3 +613,37 @@ def test_new_profiles_use_tmdb_or_justwatch_without_key(tmp_path):
     assert needs_refresh(store.get("anna"), tmdb_available=True)  # key added: switch to TMDB
     keyed.run("anna")
     assert used[-1] == "tmdb"
+
+
+def test_language_change_refreshes_only_titles(tmp_path):
+    calls = {"lookup": 0, "localize": 0}
+
+    class Backend(FakeBackend):
+        def lookup(self, title, year):
+            calls["lookup"] += 1
+            result = super().lookup(title, year)
+            result.ref, result.title = title, f"{title} [{self.language}]"
+            return result
+
+        def localize(self, ref):
+            calls["localize"] += 1
+            return {"title": f"{ref} [{self.language}]"}
+
+    store = ProfileStore(tmp_path)
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"),
+                     lambda backend_id, language="en", **k: Backend(language), refresh_hour=None)
+    app = App(tmp_path, jobs=jobs)
+    store.create("Anna", "pw1234").save_watchlist(SAMPLE_CSV.read_bytes())
+    app.update_settings("anna", {"backend": "justwatch"})
+    jobs.run("anna")
+    assert calls == {"lookup": 7, "localize": 0}
+
+    app.update_settings("anna", {"language": "fr"})
+    assert needs_refresh(store.get("anna"))
+    jobs.run("anna")
+    assert calls == {"lookup": 7, "localize": 7}
+    view = app.profile_view("anna")
+    assert view["titles_language"] == "fr"
+    psycho = next(f for f in view["films"] if f["name"] == "American Psycho")
+    assert psycho["availability"]["title"] == "American Psycho [fr]"
+    assert psycho["availability"]["offers"][0]["provider"] == "Netflix"
