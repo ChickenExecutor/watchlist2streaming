@@ -369,17 +369,30 @@ class YouTubeSource:
         self._forget_store_channel()
         self._matcher = Matcher(self._data.get("videos") or [])
 
+    @staticmethod
+    def _not_a_film(name: str | None, video: dict) -> bool:
+        """A review, trailer, ... of the film called ``name`` (checked after the film's title)."""
+        title = normalize(video.get("title", ""))
+        key = normalize(name or "")
+        rest = title[len(key):] if key and title.startswith(key) else title
+        return about_the_film(rest)
+
     def _forget_store_channel(self) -> None:
-        """Suggestions and finds from YouTube's store (from before it was left out) go."""
+        """Suggestions and finds from YouTube's store or of reviews etc. (from before they were left out) go."""
         changed = False
         suggestions = self._state.get("suggestions", {})
-        for channel_id in [c for c, x in suggestions.items() if is_store_channel(c, x.get("name"))]:
-            del suggestions[channel_id]
-            changed = True
-        for record in self._state.get("films", {}).values():
+        for channel_id, suggestion in list(suggestions.items()):
+            films = suggestion.get("films", {})
+            for key in [k for k, f in films.items() if self._not_a_film(f.get("name"), f.get("video") or {})]:
+                del films[key]
+                changed = True
+            if is_store_channel(channel_id, suggestion.get("name")) or not films:
+                del suggestions[channel_id]
+                changed = True
+        for key, record in self._state.get("films", {}).items():
             video = record.get("video")
             if video and (is_store_channel(video.get("channel_id"), video.get("channel"))
-                          or about_the_film(video.get("title", ""))):
+                          or self._not_a_film(key.rpartition("|")[0], video)):
                 record["video"] = None
                 changed = True
         if changed:

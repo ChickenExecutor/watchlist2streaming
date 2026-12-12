@@ -417,6 +417,26 @@ def test_the_store_is_never_suggested_or_trusted(tmp_path):
         source.trust("UClgRkhTL3_hImCAmdLfDE4g")
 
 
+def test_old_suggestions_of_reviews_are_dropped(tmp_path):
+    review = {"id": "RA2NEbqsI4Y", "title": "The Hunger Games: Sunrise on the Reaping (2026) - Review!",
+              "channel": "Film Talk", "channel_id": "UCtalk", "minutes": 65}
+    film = {"id": "f", "title": "The Interview (Komödie, ganzer Film)", "channel": "Kino", "channel_id": "UCkino"}
+    (tmp_path / "youtube_state.json").write_text(json.dumps({
+        "suggestions": {
+            "UCtalk": {"name": "Film Talk", "films": {"the hunger games: sunrise on the reaping|2026": {
+                "name": "The Hunger Games: Sunrise on the Reaping", "year": 2026, "video": review}}},
+            "UCkino": {"name": "Kino", "films": {"the interview|2014": {
+                "name": "The Interview", "year": 2014, "video": film}}},
+        },
+        "films": {"the interview|2014": {"checked": "2026-12-01T00:00:00", "video": film},
+                  "the hunger games: sunrise on the reaping|2026": {"checked": "2026-12-01T00:00:00", "video": review}},
+    }), encoding="utf-8")
+    source = youtube.YouTubeSource(tmp_path / "youtube.json", "yt-key", [])
+    assert [s["name"] for s in source.status()["suggestions"]] == ["Kino"]
+    films = json.loads((tmp_path / "youtube_state.json").read_text())["films"]
+    assert films["the interview|2014"]["video"] and not films["the hunger games: sunrise on the reaping|2026"]["video"]
+
+
 def test_admins_trust_or_ignore_suggested_channels(tmp_path):
     import requests
 
