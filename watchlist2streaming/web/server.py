@@ -33,7 +33,7 @@ from ..ratings import RatingCache, film_url
 from .jobs import JobRunner, needs_refresh, wants_ratings
 from .nights import NightError, NightStore
 from ..grouping import group_provider
-from .store import Profile, ProfileError, ProfileStore
+from .store import SAVED_KINDS, Profile, ProfileError, ProfileStore
 
 log = logging.getLogger("watchlist2streaming.web")
 
@@ -45,6 +45,7 @@ STATIC_FILES = {
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
 }
+MAX_SAVED_FILMS = 2000
 MAX_BODY = 2 * 1024 * 1024  # watchlist CSVs are a few KB
 COOKIE = "w2s_auth"
 PROFILE_COOKIE_DAYS = 90
@@ -127,8 +128,18 @@ class App:
         )
         self.store.ensure_admin()  # installs from before admins existed
         self.nights = NightStore(
-            self.data_dir / "nights.json", self.store, ratings=self.jobs.ratings, wants_ratings=wants_ratings
+            self.data_dir / "nights.json", self.store, ratings=self.jobs.ratings, wants_ratings=wants_ratings,
+            on_lists_changed=self.refresh_if_needed,
         )
+
+    def refresh_if_needed(self, profile_id: str) -> None:
+        """Look up films that came into the profile's lists (e.g. movie night matches)."""
+        try:
+            profile = self.store.get(profile_id)
+        except ProfileError:
+            return
+        if needs_refresh(profile, self.jobs.ratings, bool(self.tmdb_key)):
+            self.jobs.enqueue(profile_id)
 
     # ------------------------------------------------------------- auth
     def _sign(self, message: str) -> str:
@@ -193,6 +204,11 @@ class App:
         for name in settings.subscriptions:
             groups[name] = group_provider(name)
         ratings = self.jobs.ratings if wants_ratings(settings) else None
+        by_list = profile.entries_by_list()
+        on_lists: dict[str, list[str]] = {}
+        for list_id, list_entries in by_list.items():
+            for e in list_entries:
+                on_lists.setdefault(e.key, []).append(list_id)
         films = []
         for e in profile.entries():
             availability = stored.get(e.key)
@@ -207,6 +223,7 @@ class App:
                     "uri": e.uri,
                     "availability": availability,  # None = not looked up yet
                     "rating": rating.value if rating else None,
+                    "lists": on_lists.get(e.key, []),
                 }
             )
         return {
@@ -217,12 +234,44 @@ class App:
             "settings": asdict(settings),
             "provider_groups": groups,
             "films": films,
+            "lists": profile.lists(),
             "refreshed_at": results.get("refreshed_at"),
             # language of the data source's titles ("de" for JustWatch, the profile's for TMDB)
             "titles_language": (results.get("language") or "")[:2].lower(),
             "status": self.jobs.status(profile.id),
             "nights": self.nights.nights_of(profile.id),
         }
+
+    def save_swipe(self, profile_id: str, body: dict) -> dict:
+        """Save (or update) the films said yes to in a swipe session."""
+        profile = self.store.get(profile_id)
+        keys = [str(k) for k in body.get("keys") or []][:MAX_SAVED_FILMS]
+        by_key = {e.key: e for e in profile.entries()}
+        entries = [by_key[k] for k in dict.fromkeys(keys) if k in by_key]
+        list_id = body.get("id")
+        if not entries:
+            if list_id:
+                self.delete_lists(profile_id, {str(list_id)})
+            return {"id": None}
+        filters = body.get("filters") if isinstance(body.get("filters"), dict) else {}
+        if len(json.dumps(filters)) > 4000:
+            filters = {}
+        swiped = int(body.get("swiped") or 0)
+        try:
+            if list_id:
+                profile.get_list(str(list_id))
+        except ProfileError:
+            list_id = None  # deleted meanwhile: save a new one
+        return profile.save_list("swipe", entries, list_id=str(list_id) if list_id else None, filters=filters,
+                                 swiped=max(0, min(swiped, 100000)))
+
+    def delete_lists(self, profile_id: str, list_ids: set[str]) -> int:
+        profile = self.store.get(profile_id)
+        gone = profile.delete_lists(list_ids)
+        for meta in gone:
+            if meta.get("kind") == "night" and meta.get("code"):
+                self.nights.dismiss(str(meta["code"]), profile_id)  # don't bring it back on the next match
+        return len(gone)
 
     def delete_profile(self, profile_id: str) -> None:
         self.store.delete(profile_id)
@@ -334,6 +383,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:
         self._dispatch("PUT")
 
+    def do_DELETE(self) -> None:
+        self._dispatch("DELETE")
+
     def _dispatch(self, method: str) -> None:
         path = self.path.split("?", 1)[0]
         try:
@@ -390,7 +442,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(404, "Not found")
         pid, action = m.group(1), m.group(2) or ""
         sub, sub_action = m.group(3), m.group(4) or ""  # movie night code, or the profile an admin manages
-        if sub and action not in ("/night", "/admin"):
+        if sub and action not in ("/night", "/admin", "/lists"):
             return self._error(404, "Not found")
         profile = app.store.get(pid)
         cookie_name = app.profile_cookie_name(pid)
@@ -441,6 +493,16 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "GET" and action == "":
             return self._json(app.profile_view(pid))
+        if method == "POST" and action == "/saved":
+            return self._json(app.save_swipe(pid, self._json_body()))
+        if method == "DELETE" and action == "/lists":
+            if sub:
+                ids = {sub}
+            elif "kind=saved" in self.path:
+                ids = {m["id"] for m in app.store.get(pid).lists() if m["kind"] in SAVED_KINDS}
+            else:
+                return self._error(404, "Not found")
+            return self._json({"deleted": app.delete_lists(pid, ids)})
         if method == "GET" and action == "/status":
             app.store.get(pid)
             return self._json(app.jobs.status(pid))

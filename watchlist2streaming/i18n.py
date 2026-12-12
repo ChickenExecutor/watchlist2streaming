@@ -113,10 +113,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "rating_title": "Average Letterboxd rating (out of 5)",
         # swipe
         "tab_swipe": "🃏 Swipe",
-        "swipe_intro": (
-            "Go through the films the current filters show, one at a time, and say yes to what you'd "
-            "watch. You get a list at the end. Nothing is saved."
-        ),
+        "swipe_intro": "Go through the films the current filters show, one at a time, and say yes to what you'd watch. You get a list at the end, which is saved below.",
         "swipe_hint": "Swipe right for yes, left for no, or use the buttons or arrow keys.",
         "swipe_start": "Start ({count} films)",
         "swipe_empty": "No films match the current filters.",
@@ -273,6 +270,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "admin_remove": "Remove admin",
         "backend_unavailable": "not set up",
         "tmdb_not_configured": "TMDB needs an API key on the server: set TMDB_API_KEY in w2s.env (desktop) or /etc/watchlist2streaming.env (Pi), then restart the server.",
+        "saved_title": "Saved",
+        "saved_note": "Every finished swipe and the matches of every movie night are kept here.",
+        "saved_swipe": "Swipe · {date}",
+        "saved_night": "Movie night · {date}",
+        "saved_count": "{count} film(s)",
+        "saved_with": "with {names}",
+        "saved_delete": "Delete",
+        "saved_delete_all": "Delete all saved",
+        "saved_delete_all_confirm": "Delete all saved swipe results and movie night matches?",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -368,10 +374,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "rating_title": "Durchschnittliche Letterboxd-Bewertung (von 5)",
         # swipe
         "tab_swipe": "🃏 Swipen",
-        "swipe_intro": (
-            "Geh die Filme, die die aktuellen Filter zeigen, einzeln durch und sag Ja zu denen, die du "
-            "schauen würdest. Am Ende bekommst du eine Liste. Nichts wird gespeichert."
-        ),
+        "swipe_intro": "Geh die Filme, die die aktuellen Filter zeigen, einzeln durch und sag Ja zu allem, was du schauen würdest. Am Ende bekommst du eine Liste, die unten gespeichert wird.",
         "swipe_hint": "Nach rechts wischen für Ja, nach links für Nein, oder die Knöpfe bzw. Pfeiltasten nutzen.",
         "swipe_start": "Starten ({count} Filme)",
         "swipe_empty": "Keine Filme passen zu den aktuellen Filtern.",
@@ -522,6 +525,15 @@ STRINGS: dict[str, dict[str, str]] = {
         "admin_remove": "Adminrechte entziehen",
         "backend_unavailable": "nicht eingerichtet",
         "tmdb_not_configured": "TMDB braucht einen API-Schlüssel auf dem Server: TMDB_API_KEY in w2s.env (Desktop) oder /etc/watchlist2streaming.env (Pi) eintragen und den Server neu starten.",
+        "saved_title": "Gespeichert",
+        "saved_note": "Jede beendete Swipe-Runde und die Matches jedes Filmabends landen hier.",
+        "saved_swipe": "Swipen · {date}",
+        "saved_night": "Filmabend · {date}",
+        "saved_count": "{count} Film(e)",
+        "saved_with": "mit {names}",
+        "saved_delete": "Löschen",
+        "saved_delete_all": "Alle gespeicherten löschen",
+        "saved_delete_all_confirm": "Alle gespeicherten Swipe-Ergebnisse und Filmabend-Matches löschen?",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

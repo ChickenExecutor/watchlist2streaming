@@ -60,7 +60,7 @@
 "col_rating": "Voto",
 "rating_title": "Voto medio Letterboxd (su 5)",
 "tab_swipe": "🃏 Swipe",
-"swipe_intro": "Scorri uno alla volta i film mostrati dai filtri attuali e di' sì a quelli che guarderesti. Alla fine ottieni una lista. Non viene salvato nulla.",
+"swipe_intro": "Scorri uno alla volta i film mostrati dai filtri attuali e di' sì a quelli che guarderesti. Alla fine ottieni una lista, salvata qui sotto.",
 "swipe_hint": "Scorri a destra per sì, a sinistra per no, oppure usa i pulsanti o le frecce.",
 "swipe_start": "Inizia ({count} film)",
 "swipe_empty": "Nessun film corrisponde ai filtri attuali.",
@@ -194,5 +194,14 @@
 "admin_remove": "Togli admin",
 "backend_unavailable": "non configurato",
 "tmdb_not_configured": "TMDB richiede una chiave API sul server: imposta TMDB_API_KEY in w2s.env (computer) o /etc/watchlist2streaming.env (Pi), poi riavvia il server.",
+"saved_title": "Salvati",
+"saved_note": "Qui restano tutte le sessioni di swipe finite e i match di ogni serata film.",
+"saved_swipe": "Swipe · {date}",
+"saved_night": "Serata film · {date}",
+"saved_count": "{count} film",
+"saved_with": "con {names}",
+"saved_delete": "Elimina",
+"saved_delete_all": "Elimina tutti i salvati",
+"saved_delete_all_confirm": "Eliminare tutti i risultati di swipe e i match delle serate film salvati?",
 "date_format": "%d/%m/%Y %H:%M"
 }

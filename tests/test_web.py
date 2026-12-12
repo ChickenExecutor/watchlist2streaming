@@ -647,3 +647,81 @@ def test_language_change_refreshes_only_titles(tmp_path):
     psycho = next(f for f in view["films"] if f["name"] == "American Psycho")
     assert psycho["availability"]["title"] == "American Psycho [fr]"
     assert psycho["availability"]["offers"][0]["provider"] == "Netflix"
+
+
+def test_saved_swipe_results(web):
+    session, base = web
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+    url = base + "/api/profiles/anna"
+    session.post(url + "/watchlist", data=SAMPLE_CSV.read_bytes())
+    wait_idle(session, url)
+    view = session.get(url).json()
+    assert [m["id"] for m in view["lists"]] == ["watchlist"] and view["lists"][0]["count"] == 7
+    assert all(f["lists"] == ["watchlist"] for f in view["films"])
+    keys = [f["key"] for f in view["films"]][:3]
+
+    saved = session.post(url + "/saved", json={
+        "keys": keys + ["not|a film"], "filters": {"types": ["flatrate"]}, "swiped": 5}).json()
+    assert saved["kind"] == "swipe" and saved["count"] == 3 and saved["filters"] == {"types": ["flatrate"]}
+    view = session.get(url).json()
+    assert view["lists"][1]["id"] == saved["id"] and view["lists"][1]["swiped"] == 5
+    assert sum(saved["id"] in f["lists"] for f in view["films"]) == 3
+    assert len(view["films"]) == 7  # no duplicates
+
+    # undo + finish again updates the same saved result; no yes at all removes it
+    again = session.post(url + "/saved", json={"keys": keys[:1], "id": saved["id"]}).json()
+    assert again["id"] == saved["id"] and again["count"] == 1
+    assert session.post(url + "/saved", json={"keys": [], "id": saved["id"]}).json() == {"id": None}
+    assert [m["id"] for m in session.get(url).json()["lists"]] == ["watchlist"]
+
+    one = session.post(url + "/saved", json={"keys": keys[:1]}).json()
+    session.post(url + "/saved", json={"keys": keys[1:2]})
+    assert session.delete(url + "/lists/" + one["id"]).json() == {"deleted": 1}
+    assert session.delete(url + "/lists/watchlist").json() == {"deleted": 0}  # the watchlist stays
+    assert session.delete(url + "/lists?kind=saved").json() == {"deleted": 1}
+    assert [m["id"] for m in session.get(url).json()["lists"]] == ["watchlist"]
+
+
+def test_movie_night_matches_are_saved_for_everyone(tmp_path):
+    server, anna, base = start(tmp_path, backend=StreamingBackend)
+    ben = requests.Session()
+    ben.trust_env = False
+    try:
+        a_url, b_url = base + "/api/profiles/anna", base + "/api/profiles/ben"
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        anna.post(a_url + "/watchlist", data=SAMPLE_CSV.read_bytes())
+        ben.post(b_url + "/watchlist", data=(
+            "Date,Name,Year,Letterboxd URI\n2024-01-01,Heat,1995,https://boxd.it/heat\n").encode())
+        wait_idle(anna, a_url)
+        wait_idle(ben, b_url)
+        code = anna.post(a_url + "/night", json={}).json()["code"]
+        queue = ben.post(b_url + "/night", json={"code": code}).json()["queue"]
+        assert "heat|1995" in queue
+
+        for key in ("heat|1995", "se7en|1995"):
+            anna.post(a_url + f"/night/{code}/answer", json={"key": key, "yes": True})
+            ben.post(b_url + f"/night/{code}/answer", json={"key": key, "yes": True})
+        for s, u in ((anna, a_url), (ben, b_url)):
+            wait_idle(s, u)
+            view = s.get(u).json()
+            night = [m for m in view["lists"] if m["kind"] == "night"]
+            assert len(night) == 1 and night[0]["count"] == 2 and night[0]["code"] == code
+            assert night[0]["people"] == ["Anna", "Ben"]
+        # Heat came from Ben's list: Anna's profile now has it too, looked up
+        heat = next(f for f in anna.get(a_url).json()["films"] if f["key"] == "heat|1995")
+        assert heat["availability"]["found"]
+
+        # Ben deletes his copy: a later match doesn't bring it back; Anna's keeps growing
+        ben_list = next(m for m in ben.get(b_url).json()["lists"] if m["kind"] == "night")
+        ben.delete(b_url + "/lists/" + ben_list["id"])
+        anna.post(a_url + f"/night/{code}/answer", json={"key": "gone girl|2014", "yes": True})
+        ben.post(b_url + f"/night/{code}/answer", json={"key": "gone girl|2014", "yes": True})
+        assert not [m for m in ben.get(b_url).json()["lists"] if m["kind"] == "night"]
+        assert [m["count"] for m in anna.get(a_url).json()["lists"] if m["kind"] == "night"] == [3]
+
+        # undoing a match takes it out again
+        anna.post(a_url + f"/night/{code}/undo", json={})
+        assert [m["count"] for m in anna.get(a_url).json()["lists"] if m["kind"] == "night"] == [2]
+    finally:
+        server.shutdown()

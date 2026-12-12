@@ -60,7 +60,7 @@
 "col_rating": "Valoración",
 "rating_title": "Valoración media de Letterboxd (sobre 5)",
 "tab_swipe": "🃏 Deslizar",
-"swipe_intro": "Recorre una a una las películas que muestran los filtros actuales y di sí a las que verías. Al final obtienes una lista. No se guarda nada.",
+"swipe_intro": "Recorre una a una las películas que muestran los filtros actuales y di sí a las que verías. Al final obtienes una lista, que se guarda abajo.",
 "swipe_hint": "Desliza a la derecha para sí, a la izquierda para no, o usa los botones o las flechas.",
 "swipe_start": "Empezar ({count} películas)",
 "swipe_empty": "Ninguna película coincide con los filtros actuales.",
@@ -194,5 +194,14 @@
 "admin_remove": "Quitar admin",
 "backend_unavailable": "no configurado",
 "tmdb_not_configured": "TMDB necesita una clave API en el servidor: define TMDB_API_KEY en w2s.env (ordenador) o /etc/watchlist2streaming.env (Pi) y reinicia el servidor.",
+"saved_title": "Guardados",
+"saved_note": "Aquí se guardan todas las sesiones de deslizar terminadas y los matches de cada noche de cine.",
+"saved_swipe": "Deslizar · {date}",
+"saved_night": "Noche de cine · {date}",
+"saved_count": "{count} película(s)",
+"saved_with": "con {names}",
+"saved_delete": "Eliminar",
+"saved_delete_all": "Eliminar todos los guardados",
+"saved_delete_all_confirm": "¿Eliminar todos los resultados de deslizar y matches de noches de cine guardados?",
 "date_format": "%d/%m/%Y %H:%M"
 }

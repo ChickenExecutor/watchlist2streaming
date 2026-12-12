@@ -717,7 +717,101 @@ function swipeAnswer(yes) {
   if (!d || d.done || d.answers.length >= d.keys.length) return;
   d.answers.push(yes);
   saveSwipe();
+  if (d.answers.length >= d.keys.length) swipeKeep();
   render();
+}
+
+function swipeFinish() {
+  state.swipe.done = true;
+  saveSwipe();
+  swipeKeep();
+  render();
+}
+
+/** Save the finished session's "yes" films in the profile (updates it after undo + finish). */
+async function swipeKeep() {
+  const d = state.swipe;
+  const keys = d.keys.filter((k, i) => d.answers[i]);
+  if (JSON.stringify(keys) === JSON.stringify(d.keptKeys || [])) return;
+  const f = state.filters;
+  try {
+    const saved = await api("POST", `/profiles/${state.profile.id}/saved`, {
+      id: d.savedId || null,
+      keys,
+      swiped: d.answers.length,
+      filters: { types: f.types, providers: f.providers, subsOnly: f.subsOnly, query: f.query },
+    });
+    if (state.swipe !== d) return;
+    d.savedId = saved.id;
+    d.keptKeys = keys;
+    saveSwipe();
+    await reloadProfile();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+/* ------------------------------------------------------------------ saved results */
+function savedLists() {
+  return (state.profile.lists || []).filter((m) => m.kind === "swipe" || m.kind === "night")
+    .sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
+}
+
+function listLabel(meta) {
+  const when = formatDate(meta.created);
+  if (meta.kind === "swipe") return "🃏 " + t("saved_swipe", { date: when });
+  if (meta.kind === "night") return "🍿 " + t("saved_night", { date: when });
+  return meta.name || meta.id;
+}
+
+function filterSummary(f) {
+  if (!f) return "";
+  const parts = [];
+  if (f.types && f.types.length < OFFER_TYPES.length) parts.push(f.types.map((x) => t("offer_" + x)).join(", "));
+  if (f.subsOnly) parts.push(t("only_my_subscriptions"));
+  if (f.providers?.length) parts.push(f.providers.join(", "));
+  if (f.query) parts.push(`"${f.query}"`);
+  return parts.join(" · ");
+}
+
+async function deleteLists(path, confirmText) {
+  if (confirmText && !confirm(confirmText)) return;
+  try {
+    await api("DELETE", `/profiles/${state.profile.id}/lists${path}`);
+    if (state.swipe?.savedId && !(await api("GET", "/profiles/" + state.profile.id)).lists
+      .some((m) => m.id === state.swipe.savedId)) {
+      state.swipe.savedId = null;
+      state.swipe.keptKeys = null;
+      saveSwipe();
+    }
+    await reloadProfile();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+function savedSection(subs) {
+  const saved = savedLists();
+  if (!saved.length) return null;
+  const byList = (id) => films().filter((f) => (f.lists || []).includes(id));
+  return h("div", { class: "saved" },
+    h("h3", {}, t("saved_title")),
+    h("p", { class: "note" }, t("saved_note")),
+    saved.map((meta) => {
+      const details = [t("saved_count", { count: meta.count })];
+      if (meta.kind === "night" && meta.people?.length) details.push(t("saved_with", { names: meta.people.join(", ") }));
+      const summary = filterSummary(meta.filters);
+      if (summary) details.push(summary);
+      return h("details", { class: "saved-item" },
+        h("summary", {},
+          h("span", { class: "saved-label" }, listLabel(meta), h("small", {}, details.join(" · "))),
+          h("button", {
+            class: "inline-btn", title: t("saved_delete"), "aria-label": t("saved_delete"),
+            onclick: (e) => { e.preventDefault(); deleteLists("/" + meta.id); },
+          }, "🗑")),
+        byList(meta.id).map((f) => resultRow(f, subs, null)));
+    }),
+    h("button", { onclick: () => deleteLists("?kind=saved", t("saved_delete_all_confirm")) }, t("saved_delete_all")));
 }
 
 function swipeUndo() {
@@ -755,6 +849,7 @@ function swipeView(visible, subs) {
           },
         }, t("swipe_start", { count: visible.length }))
         : h("p", { class: "empty-state" }, t("swipe_empty")),
+      savedSection(subs),
       nightIntro());
   }
   // films that left the watchlist since the deck was dealt count as "no"
@@ -794,7 +889,7 @@ function swipeView(visible, subs) {
       h("button", { onclick: swipeUndo, disabled: !done }, t("swipe_undo")),
       h("button", { class: "yes", onclick: () => fling(cardEl, true) }, t("swipe_yes"))),
     h("div", { class: "row-buttons" },
-      h("button", { onclick: () => { d.done = true; saveSwipe(); render(); } }, t("swipe_finish")),
+      h("button", { onclick: swipeFinish }, t("swipe_finish")),
       h("button", { onclick: swipeReset }, t("swipe_restart"))));
 }
 

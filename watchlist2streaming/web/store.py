@@ -8,6 +8,8 @@ Layout under the data directory::
     profiles/<id>/settings.json   subscriptions, language, Letterboxd user, ...
     profiles/<id>/results.json    availability per film from the last refresh
     profiles/<id>/auth.json       salted password hash of the profile
+    profiles/<id>/lists.json      the profile's other lists (Letterboxd lists, saved swipes, ...)
+    profiles/<id>/lists/<id>.csv  their films, in the same CSV format as the watchlist
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from ..letterboxd import to_csv
 from ..models import Availability, WatchlistEntry
 from ..settings import Settings
 from ..watchlist import WatchlistError, parse_watchlist
@@ -34,6 +37,14 @@ MAX_PROFILES = 20
 MIN_PASSWORD = 4
 # PBKDF2 rounds: about half a second per login on a Pi Zero, a few ms on a desktop.
 PBKDF2_ROUNDS = 60_000
+
+WATCHLIST_ID = "watchlist"
+LIST_KINDS = ("letterboxd", "import", "swipe", "night")  # Letterboxd/imported lists, saved results
+SAVED_KINDS = ("swipe", "night")
+LIST_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+MAX_LISTS = 20  # Letterboxd lists and imports
+MAX_SAVED = 50  # saved swipe results and movie night matches
+MAX_FILMS = 2000  # all lists of a profile together (a Pi Zero has to look them up)
 
 
 class ProfileError(ValueError):
@@ -136,14 +147,14 @@ class Profile:
         with self.lock:
             settings.save(self.settings_path)
 
-    # watchlist
+    # films
     def entries(self) -> list[WatchlistEntry]:
-        if not self.watchlist_path.exists():
-            return []
-        try:
-            return parse_watchlist(self.watchlist_path)
-        except WatchlistError:
-            return []
+        """Every film on any of the profile's lists, once (the watchlist's comes first)."""
+        seen: dict[str, WatchlistEntry] = {}
+        for entries in self.entries_by_list().values():
+            for entry in entries:
+                seen.setdefault(entry.key, entry)
+        return list(seen.values())
 
     def save_watchlist(self, raw: bytes) -> list[WatchlistEntry]:
         entries = parse_watchlist(raw)  # raises WatchlistError for other CSVs
@@ -151,6 +162,96 @@ class Profile:
             self.dir.mkdir(parents=True, exist_ok=True)
             self.watchlist_path.write_bytes(raw)
         return entries
+
+    # lists: the watchlist plus Letterboxd lists, imported lists and saved results
+    @property
+    def lists_path(self) -> Path:
+        return self.dir / "lists.json"
+
+    def _list_path(self, list_id: str) -> Path:
+        return self.dir / "lists" / f"{list_id}.csv"
+
+    def lists(self) -> list[dict]:
+        """Every list's details, the watchlist first; each with the number of films."""
+        stored = _read_json(self.lists_path, [])
+        stored = [m for m in stored if isinstance(m, dict) and LIST_ID_RE.match(str(m.get("id", "")))]
+        watchlist = {"id": WATCHLIST_ID, "kind": "watchlist", "count": len(self.watchlist_entries())}
+        for meta in stored:
+            meta["count"] = len(self.list_entries(meta["id"]))
+        return [watchlist, *stored]
+
+    def get_list(self, list_id: str) -> dict:
+        for meta in self.lists():
+            if meta["id"] == list_id:
+                return meta
+        raise ProfileError("Unknown list")
+
+    def watchlist_entries(self) -> list[WatchlistEntry]:
+        if not self.watchlist_path.exists():
+            return []
+        try:
+            return parse_watchlist(self.watchlist_path)
+        except WatchlistError:
+            return []
+
+    def list_entries(self, list_id: str) -> list[WatchlistEntry]:
+        if list_id == WATCHLIST_ID:
+            return self.watchlist_entries()
+        path = self._list_path(list_id)
+        if not LIST_ID_RE.match(list_id) or not path.exists():
+            return []
+        try:
+            return parse_watchlist(path)
+        except WatchlistError:
+            return []
+
+    def entries_by_list(self) -> dict[str, list[WatchlistEntry]]:
+        return {meta["id"]: self.list_entries(meta["id"]) for meta in self.lists()}
+
+    def _check_room(self, list_id: str, entries: list[WatchlistEntry]) -> None:
+        keys = {e.key for e in entries}
+        for other, others in self.entries_by_list().items():
+            if other != list_id:
+                keys.update(e.key for e in others)
+        if len(keys) > MAX_FILMS:
+            raise ProfileError(f"Too many films: a profile can hold {MAX_FILMS} films in all its lists.")
+
+    def save_list(self, kind: str, entries: list[WatchlistEntry], list_id: str | None = None, **meta: object) -> dict:
+        """Create a list (no id) or replace one's films and details. Returns its details."""
+        if kind not in LIST_KINDS:
+            raise ProfileError("Unknown list type")
+        self._check_room(list_id or "", entries)
+        now = datetime.now().isoformat(timespec="seconds")
+        with self.lock:
+            stored = [m for m in _read_json(self.lists_path, []) if isinstance(m, dict)]
+            existing = next((m for m in stored if m.get("id") == list_id), None) if list_id else None
+            if existing is None:
+                limit, kinds = (MAX_SAVED, SAVED_KINDS) if kind in SAVED_KINDS else (MAX_LISTS, ("letterboxd", "import"))
+                if sum(m.get("kind") in kinds for m in stored) >= limit:
+                    raise ProfileError(f"A profile can keep at most {limit} lists of this kind.")
+                if list_id is None or not LIST_ID_RE.match(list_id) or list_id == WATCHLIST_ID:
+                    list_id = f"{kind[0]}-{secrets.token_hex(4)}"
+                existing = {"id": list_id, "kind": kind, "created": now}
+                stored.append(existing)
+            elif existing.get("kind") != kind:
+                raise ProfileError("Unknown list")
+            existing.update({k: v for k, v in meta.items() if k not in ("id", "kind", "created", "count")})
+            existing["updated"] = now
+            path = self._list_path(existing["id"])
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(to_csv(entries), encoding="utf-8")
+            _write_json(self.lists_path, stored)
+        return {**existing, "count": len(entries)}
+
+    def delete_lists(self, list_ids: set[str]) -> list[dict]:
+        """Delete lists (not the watchlist); returns the details of the deleted ones."""
+        with self.lock:
+            stored = [m for m in _read_json(self.lists_path, []) if isinstance(m, dict)]
+            gone = [m for m in stored if m.get("id") in list_ids]
+            _write_json(self.lists_path, [m for m in stored if m not in gone])
+            for meta in gone:
+                self._list_path(str(meta["id"])).unlink(missing_ok=True)
+        return gone
 
     # results
     def results(self) -> dict:

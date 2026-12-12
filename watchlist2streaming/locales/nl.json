@@ -60,7 +60,7 @@
 "col_rating": "Beoordeling",
 "rating_title": "Gemiddelde Letterboxd-beoordeling (van 5)",
 "tab_swipe": "🃏 Swipen",
-"swipe_intro": "Ga één voor één door de films die de huidige filters tonen en zeg ja tegen wat je zou kijken. Aan het eind krijg je een lijst. Er wordt niets opgeslagen.",
+"swipe_intro": "Ga één voor één door de films die de huidige filters tonen en zeg ja tegen wat je zou kijken. Aan het eind krijg je een lijst, die hieronder wordt bewaard.",
 "swipe_hint": "Veeg naar rechts voor ja, naar links voor nee, of gebruik de knoppen of pijltjestoetsen.",
 "swipe_start": "Starten ({count} films)",
 "swipe_empty": "Geen films passen bij de huidige filters.",
@@ -194,5 +194,14 @@
 "admin_remove": "Adminrechten afnemen",
 "backend_unavailable": "niet ingesteld",
 "tmdb_not_configured": "TMDB heeft een API-sleutel op de server nodig: stel TMDB_API_KEY in in w2s.env (computer) of /etc/watchlist2streaming.env (Pi) en herstart de server.",
+"saved_title": "Opgeslagen",
+"saved_note": "Elke afgeronde swipe-sessie en de matches van elke filmavond worden hier bewaard.",
+"saved_swipe": "Swipen · {date}",
+"saved_night": "Filmavond · {date}",
+"saved_count": "{count} film(s)",
+"saved_with": "met {names}",
+"saved_delete": "Verwijderen",
+"saved_delete_all": "Alles opgeslagen verwijderen",
+"saved_delete_all_confirm": "Alle opgeslagen swipe-resultaten en filmavond-matches verwijderen?",
 "date_format": "%d-%m-%Y %H:%M"
 }

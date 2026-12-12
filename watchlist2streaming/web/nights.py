@@ -7,6 +7,8 @@ free or free with ads). When someone joins later, their films are added to
 everyone's deck. A film is a match when every participant said yes.
 
 Movie nights live in ``nights.json`` and are deleted 24 hours after they start.
+Every participant keeps the matches as a saved list in their profile (until they
+delete it), also after the movie night has ended.
 """
 
 from __future__ import annotations
@@ -16,10 +18,12 @@ import json
 import secrets
 import threading
 import time
+from datetime import date
 from pathlib import Path
 from typing import Callable
 
 from ..grouping import group_provider
+from ..models import WatchlistEntry
 from ..ratings import RatingCache, film_url
 from .store import ProfileError, ProfileStore
 
@@ -47,12 +51,14 @@ class NightStore:
         ratings: RatingCache | None = None,
         wants_ratings: Callable[[object], bool] = lambda settings: False,
         clock: Callable[[], float] = time.time,
+        on_lists_changed: Callable[[str], None] = lambda profile_id: None,
     ) -> None:
         self.path = Path(path)
         self.store = store
         self.ratings = ratings
         self.wants_ratings = wants_ratings
         self.clock = clock
+        self.on_lists_changed = on_lists_changed
         self._lock = threading.Lock()
         self._deck_cache: dict[str, tuple[tuple, list[str], dict[str, dict]]] = {}
         try:
@@ -160,7 +166,11 @@ class NightStore:
                 raise NightError("You already answered this film.")
             mine.append([key, bool(yes)])
             self._save()
-            match = bool(yes) and key in self._matches(night, deck)
+            matches = self._matches(night, deck)
+            match = bool(yes) and key in matches
+            changed = self._keep_matches(night, deck, matches)
+        for pid in changed:
+            self.on_lists_changed(pid)
         view = self.view(night["code"], profile_id, with_films=False)
         view["new_match"] = key if match else None
         return view
@@ -171,7 +181,56 @@ class NightStore:
             if night["answers"][profile_id]:
                 night["answers"][profile_id].pop()
                 self._save()
+                deck, _ = self._deck(night)
+                self._keep_matches(night, deck, self._matches(night, deck))
         return self.view(night["code"], profile_id, with_films=False)
+
+    def dismiss(self, code: str, profile_id: str) -> None:
+        """A participant deleted their saved matches: don't save them for them again."""
+        with self._lock:
+            night = self._nights.get(str(code).upper())
+            if night is not None and profile_id not in night.setdefault("dismissed", []):
+                night["dismissed"].append(profile_id)
+                self._save()
+
+    @staticmethod
+    def saved_list_id(night: dict) -> str:
+        return f"n-{night['code'].lower()}-{int(night['created'])}"
+
+    def _keep_matches(self, night: dict, deck: list[str], matches: list[str]) -> list[str]:
+        """Save the matches in every participant's lists; returns who got new films."""
+        if night.get("saved_matches") == matches:
+            return []
+        night["saved_matches"] = matches
+        self._save()
+        _, films = self._deck(night)
+        today = date.today()
+        entries = [
+            WatchlistEntry(added=today, name=films[k]["name"], year=films[k]["year"], uri=films[k]["uri"] or "")
+            for k in matches
+            if k in films
+        ]
+        names = []
+        for pid in night["participants"]:
+            try:
+                names.append(self.store.get(pid).name)
+            except ProfileError:
+                pass
+        list_id = self.saved_list_id(night)
+        changed = []
+        for pid in night["participants"]:
+            if pid in night.get("dismissed", []):
+                continue
+            try:
+                profile = self.store.get(pid)
+                if entries:
+                    profile.save_list("night", entries, list_id=list_id, code=night["code"], people=names)
+                    changed.append(pid)
+                else:
+                    profile.delete_lists({list_id})
+            except ProfileError:  # deleted, or no room left: skip this profile
+                continue
+        return changed
 
     def nights_of(self, profile_id: str) -> list[str]:
         with self._lock:
@@ -203,7 +262,7 @@ class NightStore:
             titles_language = (results.get("language") or "")[:2].lower()
             settings = profile.settings()
             show_rating = self.ratings is not None and self.wants_ratings(settings)
-            for entry in profile.entries():
+            for entry in profile.watchlist_entries():
                 availability = stored.get(entry.key)
                 if not availability or not any(
                     o.get("type") in STREAM_TYPES for o in availability.get("offers") or []

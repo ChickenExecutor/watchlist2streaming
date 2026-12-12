@@ -60,7 +60,7 @@
 "col_rating": "Note",
 "rating_title": "Note moyenne Letterboxd (sur 5)",
 "tab_swipe": "🃏 Swipe",
-"swipe_intro": "Parcours un par un les films affichés par les filtres actuels et dis oui à ceux que tu regarderais. Tu obtiens une liste à la fin. Rien n'est enregistré.",
+"swipe_intro": "Parcourez un par un les films affichés par les filtres actuels et dites oui à ceux que vous regarderiez. À la fin, vous obtenez une liste, enregistrée plus bas.",
 "swipe_hint": "Glisse à droite pour oui, à gauche pour non, ou utilise les boutons ou les flèches.",
 "swipe_start": "Commencer ({count} films)",
 "swipe_empty": "Aucun film ne correspond aux filtres actuels.",
@@ -194,5 +194,14 @@
 "admin_remove": "Retirer les droits d'admin",
 "backend_unavailable": "non configuré",
 "tmdb_not_configured": "TMDB a besoin d'une clé API sur le serveur : définis TMDB_API_KEY dans w2s.env (ordinateur) ou /etc/watchlist2streaming.env (Pi), puis redémarre le serveur.",
+"saved_title": "Enregistrés",
+"saved_note": "Chaque session de swipe terminée et les matchs de chaque soirée cinéma sont gardés ici.",
+"saved_swipe": "Swipe · {date}",
+"saved_night": "Soirée cinéma · {date}",
+"saved_count": "{count} film(s)",
+"saved_with": "avec {names}",
+"saved_delete": "Supprimer",
+"saved_delete_all": "Tout supprimer",
+"saved_delete_all_confirm": "Supprimer tous les résultats de swipe et matchs de soirées cinéma enregistrés ?",
 "date_format": "%d/%m/%Y %H:%M"
 }
