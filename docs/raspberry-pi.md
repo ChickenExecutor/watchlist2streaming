@@ -115,7 +115,12 @@ What protects the page:
   for a while. This also locks out the real person, so if that happens just wait.
 - Login cookies are marked secure when the page is opened through HTTPS.
 
-Forgot a profile password? On the Pi:
+**Admin:** the first profile created is the admin (on older installs: the oldest profile). In
+*Settings → Manage profiles* the admin can rename profiles, set a new password when one was
+forgotten, give or take admin rights and delete profiles, but can't open other profiles. There is
+always at least one admin.
+
+Forgot a profile password? Ask the admin, or on the Pi:
 
 ```bash
 cd ~/watchlist2streaming && python3 -m watchlist2streaming.web --data-dir data-lite --reset-password "Name"

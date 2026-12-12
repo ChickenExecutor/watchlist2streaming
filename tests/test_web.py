@@ -228,7 +228,7 @@ def test_profile_passwords_lock_profiles(web, monkeypatch):
 
     other = new_session()
     listed = other.get(base + "/api/profiles").json()
-    assert listed[0] == {"id": "anna", "name": "Anna", "has_password": True}
+    assert listed[0] == {"id": "anna", "name": "Anna", "has_password": True, "admin": True}
     for method, path in [("GET", ""), ("GET", "/status"), ("PUT", "/settings"), ("POST", "/watchlist"),
                          ("POST", "/sync"), ("POST", "/refresh"), ("PUT", "/password")]:
         response = other.request(method, url + path, json={})
@@ -491,3 +491,68 @@ def test_delete_profile_command(tmp_path, monkeypatch, capsys):
     server_module.main(["--data-dir", str(tmp_path), "--delete-profile", "Anna"])
     assert not store.exists("anna") and not (tmp_path / "profiles" / "anna").exists()
     assert "Deleted Anna" in capsys.readouterr().out
+
+
+def test_admin_manages_profiles(tmp_path):
+    server, admin, base = start(tmp_path)
+    ben = requests.Session()
+    ben.trust_env = False
+    try:
+        a_url, b_url = base + "/api/profiles/anna", base + "/api/profiles/ben"
+        admin.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})  # first: admin
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        ben.post(base + "/api/profiles", json={"name": "Cleo", "password": "cleo-pw"})
+        assert admin.get(a_url).json()["is_admin"] is True
+        assert ben.get(b_url).json()["is_admin"] is False
+        assert [p["admin"] for p in admin.get(a_url + "/admin").json()] == [True, False, False]
+
+        # not for non-admins, and not without the admin's own profile unlocked
+        assert ben.get(b_url + "/admin").status_code == 403
+        assert ben.post(b_url + "/admin/cleo/delete").status_code == 403
+        assert ben.get(a_url + "/admin").status_code == 403  # Anna's profile is locked for Ben
+
+        # the admin can't open other profiles
+        assert admin.get(b_url).status_code == 403
+
+        # new password: Ben is logged out everywhere and needs the new one
+        assert admin.post(a_url + "/admin/ben/password", json={"new": "ab"}).status_code == 400
+        assert admin.post(a_url + "/admin/ben/password", json={"new": "fresh-pw"}).status_code == 200
+        assert ben.get(b_url).status_code == 403
+        assert ben.post(b_url + "/unlock", json={"password": "fresh-pw"}).status_code == 200
+
+        listed = admin.post(a_url + "/admin/ben/rename", json={"name": "Benjamin"}).json()
+        assert [p["name"] for p in listed] == ["Anna", "Benjamin", "Cleo"]
+        assert admin.post(a_url + "/admin/ben/rename", json={"name": "cleo"}).status_code == 400
+        assert ben.get(b_url).json()["name"] == "Benjamin"  # same id, still logged in
+
+        # admin rights; the last admin can't be removed
+        assert admin.post(a_url + "/admin/anna/admin", json={"admin": False}).status_code == 400
+        admin.post(a_url + "/admin/ben/admin", json={"admin": True})
+        assert ben.get(b_url + "/admin").status_code == 200
+        admin.post(a_url + "/admin/anna/admin", json={"admin": False})
+        assert admin.get(a_url + "/admin").status_code == 403
+
+        # delete
+        assert ben.post(b_url + "/admin/ben/delete").status_code == 400  # own profile: in its settings
+        assert ben.post(b_url + "/admin/cleo/delete").status_code == 200
+        assert [p["name"] for p in ben.get(base + "/api/profiles").json()] == ["Anna", "Benjamin"]
+
+        # the last admin deletes their profile: the oldest remaining profile takes over
+        ben.post(b_url + "/delete", json={"password": "fresh-pw"})
+        assert admin.get(a_url).json()["is_admin"] is True
+    finally:
+        server.shutdown()
+
+
+def test_oldest_profile_becomes_admin_on_old_installs(tmp_path):
+    store = ProfileStore(tmp_path)
+    store.create("Anna", "anna-pw")
+    store.create("Ben", "ben-pw")
+    import json
+    index = json.loads((tmp_path / "profiles.json").read_text())
+    for entry in index:
+        entry.pop("admin", None)
+    (tmp_path / "profiles.json").write_text(json.dumps(index))
+    assert not store.is_admin("anna")
+    App(tmp_path, jobs=JobRunner(store, AvailabilityCache(tmp_path / "c.json"), None, refresh_hour=None))
+    assert store.is_admin("anna") and not store.is_admin("ben")

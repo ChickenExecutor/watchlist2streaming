@@ -1138,6 +1138,56 @@ function openSettings() {
   dialog.showModal();
 }
 
+/* ------------------------------------------------------------------ admin */
+function adminSection(p) {
+  const list = h("div", { class: "admin-list" }, h("p", { class: "note" }, "…"));
+  const base = `/profiles/${p.id}/admin`;
+  const run = async (path, body, done) => {
+    try {
+      draw(await api("POST", base + path, body));
+      if (done) toast(done);
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  const draw = (profiles) => {
+    state.profiles = profiles;
+    list.replaceChildren(...profiles.map((x) => {
+      const me = x.id === p.id;
+      const name = h("input", { type: "text", value: x.name, maxlength: "40" });
+      const pw = h("input", { type: "password", placeholder: t("new_password"), autocomplete: "new-password" });
+      return h("details", { class: "admin-row" },
+        h("summary", {}, (x.admin ? "👑 " : "") + x.name + (me ? ` (${t("admin_you")})` : "")),
+        h("form", {
+          class: "inline-form",
+          onsubmit: (e) => { e.preventDefault(); run(`/${x.id}/rename`, { name: name.value }, t("admin_saved")).then(() => me && reloadProfile()); },
+        }, name, h("button", { type: "submit" }, t("admin_rename"))),
+        me ? null : h("form", {
+          class: "inline-form",
+          onsubmit: (e) => {
+            e.preventDefault();
+            if (pw.value.length < 4) return toast(t("password_too_short"));
+            run(`/${x.id}/password`, { new: pw.value }, t("admin_password_set", { name: x.name }));
+          },
+        }, pw, h("button", { type: "submit" }, t("admin_set_password"))),
+        h("div", { class: "row-buttons" },
+          h("button", {
+            onclick: () => run(`/${x.id}/admin`, { admin: !x.admin }).then(() => me && reloadProfile()),
+          }, x.admin ? t("admin_remove") : t("admin_make")),
+          me ? null : h("button", {
+            class: "danger",
+            onclick: () => confirm(t("delete_profile_confirm", { name: x.name })) &&
+              run(`/${x.id}/delete`, {}, t("profile_deleted", { name: x.name })),
+          }, t("delete_profile"))));
+    }));
+  };
+  api("GET", base).then(draw).catch((e) => list.replaceChildren(h("p", { class: "status error" }, e.message)));
+  return h("div", { class: "section" },
+    h("h3", {}, "👑 " + t("admin_title")),
+    h("p", { class: "note" }, t("admin_note")),
+    list);
+}
+
 function deleteProfileForm(p, close) {
   const password = h("input", { type: "password", placeholder: t("password"), autocomplete: "current-password" });
   const form = h("form", {
@@ -1161,6 +1211,7 @@ function deleteProfileForm(p, close) {
     },
   },
   h("span", { class: "note" }, t("delete_profile_note")),
+  p.is_admin ? h("span", { class: "note" }, t("delete_profile_admin_note")) : null,
   p.has_password ? password : null,
   h("button", { type: "submit", class: "danger" }, t("delete_profile")));
   return h("details", { class: "danger-details" }, h("summary", {}, t("delete_profile")), form);
@@ -1325,7 +1376,8 @@ function settingsContent(redraw, close) {
   return h("div", {},
     h("div", { class: "dialog-head" }, h("h2", {}, `⚙️ ${t("settings")} · ${p.name}`),
       h("button", { onclick: close, "aria-label": t("close") }, "✕")),
-    h("div", { class: "dialog-body" }, general, subscriptions, sync, upload, refresh, account));
+    h("div", { class: "dialog-body" }, general, subscriptions, sync, upload, refresh, account,
+      p.is_admin ? adminSection(p) : null));
 }
 
 // A locked profile or expired login already switched to the right screen.

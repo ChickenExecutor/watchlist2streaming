@@ -37,7 +37,7 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
 | --- | --- | --- |
 | Best for | your own computer | a Raspberry Pi (even a Zero), several people, phones |
 | Needs | Streamlit (+ pandas, pyarrow) | only Python 3.10+ and `requests` |
-| Profiles | one | one per person, each with its own password |
+| Profiles | one | one per person, each with its own password; an admin manages them |
 | Away from home | – | Tailscale, or a public HTTPS link via Tailscale Funnel |
 | Updates | when you open it | nightly in the background, or on demand |
 

@@ -217,3 +217,9 @@ footer { font-size: .75rem; color: var(--muted); margin-top: 24px; text-align: c
 .danger-details summary { cursor: pointer; color: #d4351c; }
 .danger-zone { margin-top: 8px; padding: 10px; border: 1px solid #d4351c; border-radius: 10px; }
 button.danger { background: #d4351c; border-color: #d4351c; color: #fff; }
+
+/* admin */
+.admin-row { border-bottom: 1px solid rgba(128,128,128,.2); padding: 8px 0; }
+.admin-row summary { cursor: pointer; font-weight: 600; }
+.inline-form { display: flex; gap: 8px; margin-top: 8px; }
+.inline-form input { flex: 1; min-width: 0; }

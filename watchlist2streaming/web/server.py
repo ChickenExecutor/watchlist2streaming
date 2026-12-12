@@ -125,6 +125,7 @@ class App:
             tmdb_key=tmdb_key,
             ratings=RatingCache(self.data_dir / "ratings.json"),
         )
+        self.store.ensure_admin()  # installs from before admins existed
         self.nights = NightStore(
             self.data_dir / "nights.json", self.store, ratings=self.jobs.ratings, wants_ratings=wants_ratings
         )
@@ -211,6 +212,7 @@ class App:
             "id": profile.id,
             "name": profile.name,
             "has_password": profile.has_password(),
+            "is_admin": self.store.is_admin(profile.id),
             "settings": asdict(settings),
             "provider_groups": groups,
             "films": films,
@@ -378,12 +380,12 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return self._json({"id": profile.id, "name": profile.name}, 201, headers={"Set-Cookie": cookie})
 
-        m = re.fullmatch(r"/profiles/([a-z0-9-]{1,40})(/[a-z]+)?(?:/([A-Za-z0-9]{1,8})(/[a-z]+)?)?", path)
+        m = re.fullmatch(r"/profiles/([a-z0-9-]{1,40})(/[a-z]+)?(?:/([A-Za-z0-9-]{1,40})(/[a-z]+)?)?", path)
         if not m:
             return self._error(404, "Not found")
         pid, action = m.group(1), m.group(2) or ""
-        night_code, night_action = m.group(3), m.group(4) or ""
-        if night_code and action != "/night":
+        sub, sub_action = m.group(3), m.group(4) or ""  # movie night code, or the profile an admin manages
+        if sub and action not in ("/night", "/admin"):
             return self._error(404, "Not found")
         profile = app.store.get(pid)
         cookie_name = app.profile_cookie_name(pid)
@@ -428,7 +430,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True}, headers={"Set-Cookie": cookie})
 
         if action == "/night":
-            return self._night(method, pid, night_code, night_action)
+            return self._night(method, pid, sub, sub_action)
+        if action == "/admin":
+            return self._admin(method, pid, sub, sub_action)
 
         if method == "GET" and action == "":
             return self._json(app.profile_view(pid))
@@ -454,6 +458,35 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(app.jobs.enqueue(pid, force=bool(self._json_body().get("force"))))
         return self._error(404, "Not found")
 
+
+    def _admin(self, method: str, pid: str, target: str | None, action: str) -> None:
+        """Admins manage other profiles: rename, new password, admin rights, delete. They can't open them."""
+        app = self.app
+        if not app.store.is_admin(pid):
+            return self._error(403, "Only admins can do this.")
+        if target is None:
+            if method == "GET":
+                return self._json(app.store.list())
+            return self._error(404, "Not found")
+        profile = app.store.get(target)
+        if method != "POST":
+            return self._error(404, "Not found")
+        body = self._json_body()
+        if action == "/rename":
+            app.store.rename(target, body.get("name", ""))
+        elif action == "/password":
+            profile.set_password(body.get("new", ""))  # also logs the profile out everywhere
+            log.info("Admin %s set a new password for %s", pid, target)
+        elif action == "/admin":
+            app.store.set_admin(target, bool(body.get("admin")))
+        elif action == "/delete":
+            if target == pid:
+                return self._error(400, "Delete your own profile in its settings.")
+            app.delete_profile(target)
+            log.info("Admin %s deleted %s", pid, target)
+        else:
+            return self._error(404, "Not found")
+        return self._json(app.store.list())
 
     def _night(self, method: str, pid: str, code: str | None, action: str) -> None:
         nights = self.app.nights

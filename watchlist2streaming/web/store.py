@@ -181,7 +181,12 @@ class ProfileStore:
 
     def list(self) -> list[dict]:
         return [
-            {"id": p["id"], "name": p.get("name") or p["id"], "has_password": self._profile(p).has_password()}
+            {
+                "id": p["id"],
+                "name": p.get("name") or p["id"],
+                "has_password": self._profile(p).has_password(),
+                "admin": bool(p.get("admin")),
+            }
             for p in self._index()
         ]
 
@@ -209,6 +214,46 @@ class ProfileStore:
                 return self._profile(entry)
         raise ProfileError("Unknown profile")
 
+    # ------------------------------------------------------------- admin
+    def is_admin(self, profile_id: str) -> bool:
+        return any(e["id"] == profile_id and e.get("admin") for e in self._index())
+
+    def ensure_admin(self) -> None:
+        """There is always an admin: if none is left, the oldest profile becomes one."""
+        with self._lock:
+            index = self._index()
+            if index and not any(e.get("admin") for e in index):
+                index[0]["admin"] = True
+                _write_json(self.index_path, index)
+
+    def set_admin(self, profile_id: str, admin: bool) -> None:
+        with self._lock:
+            index = self._index()
+            entry = next((e for e in index if e["id"] == profile_id), None)
+            if entry is None:
+                raise ProfileError("Unknown profile")
+            if not admin and entry.get("admin") and sum(1 for e in index if e.get("admin")) == 1:
+                raise ProfileError("There must be at least one admin.")
+            if admin:
+                entry["admin"] = True
+            else:
+                entry.pop("admin", None)
+            _write_json(self.index_path, index)
+
+    def rename(self, profile_id: str, name: str) -> None:
+        name = " ".join(str(name).split())[:40]
+        if not name:
+            raise ProfileError("Name required")
+        with self._lock:
+            index = self._index()
+            entry = next((e for e in index if e["id"] == profile_id), None)
+            if entry is None:
+                raise ProfileError("Unknown profile")
+            if any(e["id"] != profile_id and e.get("name", "").casefold() == name.casefold() for e in index):
+                raise ProfileError("A profile with this name already exists")
+            entry["name"] = name
+            _write_json(self.index_path, index)
+
     def delete(self, profile_id: str) -> None:
         """Remove a profile and everything stored for it (watchlist, settings, results, password)."""
         with self._lock:
@@ -221,6 +266,7 @@ class ProfileStore:
             with profile.lock:
                 shutil.rmtree(profile.dir, ignore_errors=True)
             self._profile_locks.pop(profile_id, None)
+        self.ensure_admin()
 
     def create(self, name: str, password: str) -> Profile:
         name = " ".join(name.split())[:40]
@@ -239,6 +285,8 @@ class ProfileStore:
             while pid in ids:
                 pid, n = f"{base[:36]}-{n}", n + 1
             entry = {"id": pid, "name": name}
+            if not index:
+                entry["admin"] = True  # the first profile manages the others
             profile = self._profile(entry)
             if profile.dir.exists():  # left over from a deleted profile with the same id
                 shutil.rmtree(profile.dir)

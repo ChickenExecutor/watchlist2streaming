@@ -237,6 +237,19 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "delete_profile_confirm": "Really delete {name}? This can't be undone.",
         "profile_deleted": "{name} was deleted.",
+        "delete_profile_admin_note": "If you are the only admin, the oldest remaining profile becomes admin.",
+        "admin_title": "Manage profiles",
+        "admin_note": (
+            "As admin you can rename profiles, set a new password (e.g. when one was forgotten), "
+            "give or take admin rights and delete profiles. You can't open other profiles."
+        ),
+        "admin_you": "you",
+        "admin_rename": "Rename",
+        "admin_saved": "Saved.",
+        "admin_set_password": "Set password",
+        "admin_password_set": "New password set for {name}. They are logged out on all devices.",
+        "admin_make": "Make admin",
+        "admin_remove": "Remove admin",
         "backend_unavailable": "not set up",
         "tmdb_not_configured": "TMDB needs an API key on the server: set TMDB_API_KEY in w2s.env (desktop) or /etc/watchlist2streaming.env (Pi), then restart the server.",
         "date_format": "%Y-%m-%d %H:%M",
@@ -472,6 +485,20 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "delete_profile_confirm": "{name} wirklich löschen? Das lässt sich nicht rückgängig machen.",
         "profile_deleted": "{name} wurde gelöscht.",
+        "delete_profile_admin_note": "Wenn du die einzige Admin-Person bist, wird das älteste verbleibende Profil Admin.",
+        "admin_title": "Profile verwalten",
+        "admin_note": (
+            "Als Admin kannst du Profile umbenennen, ein neues Passwort setzen (z. B. wenn es vergessen "
+            "wurde), Adminrechte vergeben oder entziehen und Profile löschen. Andere Profile öffnen "
+            "kannst du nicht."
+        ),
+        "admin_you": "du",
+        "admin_rename": "Umbenennen",
+        "admin_saved": "Gespeichert.",
+        "admin_set_password": "Passwort setzen",
+        "admin_password_set": "Neues Passwort für {name} gesetzt. Das Profil ist auf allen Geräten abgemeldet.",
+        "admin_make": "Zum Admin machen",
+        "admin_remove": "Adminrechte entziehen",
         "backend_unavailable": "nicht eingerichtet",
         "tmdb_not_configured": "TMDB braucht einen API-Schlüssel auf dem Server: TMDB_API_KEY in w2s.env (Desktop) oder /etc/watchlist2streaming.env (Pi) eintragen und den Server neu starten.",
         "date_format": "%d.%m.%Y %H:%M",
