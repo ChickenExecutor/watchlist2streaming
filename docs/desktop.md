@@ -55,7 +55,7 @@ TMDB data source is on.
 | --- | --- |
 | `W2S_PORT` | Port of the web page (default 8080) |
 | `W2S_PASSWORD` | Password for the web page |
-| `TMDB_API_KEY` | Free TMDB key. Enables the TMDB data source. |
+| `TMDB_API_KEY` | Free TMDB key. TMDB is the default data source; without a key, JustWatch is used. |
 | `W2S_REFRESH_HOUR` | Hour of the nightly refresh (only happens if the computer is on), `-1` = off |
 | `W2S_WORKERS` | Parallel lookups (4 is fine on a desktop) |
 

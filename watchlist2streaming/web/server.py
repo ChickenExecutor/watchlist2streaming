@@ -249,7 +249,7 @@ class App:
                 value = int(value) if int(value) in (12, 24, 48, 96, 0) else 24
             setattr(settings, key, value)
         profile.save_settings(settings)
-        if needs_refresh(profile, self.jobs.ratings):
+        if needs_refresh(profile, self.jobs.ratings, bool(self.tmdb_key)):
             self.jobs.enqueue(profile.id)
         return asdict(settings)
 
@@ -653,7 +653,7 @@ def main(argv: list[str] | None = None) -> None:
     app = App(data_dir, password=password, tmdb_key=tmdb_key, jobs=jobs)
     jobs.start()
     for profile in store.all():  # pick up films added while the server was off
-        if needs_refresh(profile, jobs.ratings):
+        if needs_refresh(profile, jobs.ratings, bool(tmdb_key)):
             jobs.enqueue(profile.id)
 
     server = make_server(app, args.host, args.port)

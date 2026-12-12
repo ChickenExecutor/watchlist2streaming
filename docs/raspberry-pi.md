@@ -28,7 +28,7 @@ git clone -b pi-lite https://github.com/ChickenExecutor/watchlist2streaming.git
 cd watchlist2streaming && ./deploy/pi/install.sh
 ```
 
-The script asks for an optional **TMDB API key**, which enables the TMDB data source. You can also
+The script asks for a **TMDB API key** (recommended), which enables TMDB, the default data source. Without one, JustWatch is used. You can also
 pass it directly: `TMDB_API_KEY=your-key ./deploy/pi/install.sh`. Running the script again with a
 new key replaces the old one. The key is stored only in `/etc/watchlist2streaming.env`, which
 only root can read, and never in the repository.
@@ -50,7 +50,7 @@ Edit `/etc/watchlist2streaming.env` (`sudo nano /etc/watchlist2streaming.env`), 
 | --- | --- |
 | `W2S_PORT` | Port of the web page (default 8080) |
 | `W2S_PASSWORD` | Password for the web page. Recommended as soon as people outside your home network can reach it. |
-| `TMDB_API_KEY` | Free TMDB key. The TMDB data source only appears when this is set. |
+| `TMDB_API_KEY` | Free TMDB key. TMDB is the default data source; without a key, profiles use JustWatch instead. |
 | `W2S_REFRESH_HOUR` | Hour of the nightly refresh. It syncs from Letterboxd for profiles that enabled syncing, then updates availability. `-1` turns it off. |
 | `W2S_WORKERS` | Parallel lookups (2 for a Zero, 4–6 for a Pi 3/4/5) |
 

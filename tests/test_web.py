@@ -11,7 +11,7 @@ import requests
 from watchlist2streaming import letterboxd, ratings
 from watchlist2streaming.cache import AvailabilityCache
 from watchlist2streaming.models import Availability, Offer
-from watchlist2streaming.web.jobs import JobRunner
+from watchlist2streaming.web.jobs import JobRunner, needs_refresh
 from watchlist2streaming.web.server import App, make_server
 from watchlist2streaming.web.store import ProfileStore
 
@@ -186,7 +186,7 @@ def test_tmdb_offered_and_used_when_key_is_set(tmp_path):
     jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), factory,
                      tmdb_key="dummy-key", refresh_hour=None)
     app = App(tmp_path, tmdb_key="dummy-key", jobs=jobs)
-    assert app.config(True)["backends"] == ["justwatch", "tmdb"]
+    assert app.config(True)["backends"] == ["tmdb", "justwatch"]
 
     store.create("Anna", "pw1234").save_watchlist(SAMPLE_CSV.read_bytes())
     app.update_settings("anna", {"backend": "tmdb", "language": "de"})
@@ -556,3 +556,26 @@ def test_oldest_profile_becomes_admin_on_old_installs(tmp_path):
     assert not store.is_admin("anna")
     App(tmp_path, jobs=JobRunner(store, AvailabilityCache(tmp_path / "c.json"), None, refresh_hour=None))
     assert store.is_admin("anna") and not store.is_admin("ben")
+
+
+def test_new_profiles_use_tmdb_or_justwatch_without_key(tmp_path):
+    used = []
+
+    def factory(backend_id, **kwargs):
+        used.append(backend_id)
+        return FakeBackend()
+
+    store = ProfileStore(tmp_path)
+    store.create("Anna", "anna-pw").save_watchlist(SAMPLE_CSV.read_bytes())
+    assert store.get("anna").settings().backend == "tmdb"  # the default
+
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "c.json"), factory, refresh_hour=None)  # no key
+    jobs.run("anna")
+    assert used == ["justwatch"]
+    assert store.get("anna").results()["backend"] == "justwatch"
+    assert not needs_refresh(store.get("anna"), tmdb_available=False)  # no endless refreshes
+
+    keyed = JobRunner(store, AvailabilityCache(tmp_path / "c.json"), factory, tmdb_key="k", refresh_hour=None)
+    assert needs_refresh(store.get("anna"), tmdb_available=True)  # key added: switch to TMDB
+    keyed.run("anna")
+    assert used[-1] == "tmdb"

@@ -126,8 +126,9 @@ class JobRunner:
             return
 
         try:
+            used = effective_backend(settings, bool(self.tmdb_key))
             backend = self.make_backend(
-                settings.backend, tmdb_key=self.tmdb_key, country=self.country, language=settings.language
+                used, tmdb_key=self.tmdb_key, country=self.country, language=settings.language
             )
         except ValueError as exc:
             self._set(profile_id, state="idle", phase=None, error=str(exc))
@@ -144,7 +145,7 @@ class JobRunner:
         if not self.store.exists(profile_id):  # deleted while it was being looked up
             self.forget(profile_id)
             return
-        profile.save_results(settings.backend, getattr(backend, "language", ""), results)
+        profile.save_results(used, getattr(backend, "language", ""), results)
 
         if self.ratings is not None and wants_ratings(settings):
             self._set(profile_id, phase="ratings", done=0, total=0)
@@ -169,7 +170,14 @@ def wants_ratings(settings) -> bool:
     return bool(settings.show_ratings and settings.letterboxd_tos_ack)
 
 
-def needs_refresh(profile: Profile, ratings: RatingCache | None = None) -> bool:
+def effective_backend(settings, tmdb_available: bool) -> str:
+    """The data source a profile really uses: TMDB falls back to JustWatch while the server has no key."""
+    if settings.backend == "tmdb" and not tmdb_available:
+        return "justwatch"
+    return settings.backend
+
+
+def needs_refresh(profile: Profile, ratings: RatingCache | None = None, tmdb_available: bool = True) -> bool:
     """True when the stored results don't cover the current watchlist or settings."""
     if ratings is not None and wants_ratings(profile.settings()):
         for entry in profile.entries():
@@ -180,9 +188,10 @@ def needs_refresh(profile: Profile, ratings: RatingCache | None = None) -> bool:
     if not results:
         return bool(profile.entries())
     settings = profile.settings()
-    if results.get("backend") != settings.backend:
+    backend = effective_backend(settings, tmdb_available)
+    if results.get("backend") != backend:
         return True
-    if settings.backend == "tmdb" and results.get("language") != TMDB_LANGUAGES.get(settings.language):
+    if backend == "tmdb" and results.get("language") != TMDB_LANGUAGES.get(settings.language):
         return True  # TMDB titles are fetched in the profile's language
     films = results.get("films") or {}
     return any(e.key not in films for e in profile.entries())
