@@ -26,6 +26,11 @@ class FakeBackend:
         return Availability(found=True, title=localized, year=year, offers=offers)
 
 
+@pytest.fixture(autouse=True)
+def tmdb_key(monkeypatch):
+    monkeypatch.setenv("TMDB_API_KEY", "test-key")  # TMDB is the default source; backends are faked
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     monkeypatch.setenv("W2S_DATA_DIR", str(tmp_path))
@@ -220,3 +225,14 @@ def test_swipe_through_filtered_films(app, tmp_path):
     assert seen[0].split("### ")[1].split(" (")[0] in app.code[0].value
     app.button(key="swipe_restart").click().run()
     assert app.button(key="swipe_start").label == f"Start ({shown} films)"
+
+
+def test_tmdb_is_default_and_asks_for_a_key(app, tmp_path, monkeypatch):
+    monkeypatch.delenv("TMDB_API_KEY")
+    shutil.copy(SAMPLE_CSV, tmp_path / "watchlist.csv")
+    app.run()
+    assert not app.exception
+    assert app.radio(key="backend").value == "tmdb"
+    assert "TMDB API key" in app.warning[0].value
+    app.radio(key="backend").set_value("justwatch").run()  # works without a key
+    assert {m.label: m.value for m in app.metric}["Films on watchlist"] == "7"

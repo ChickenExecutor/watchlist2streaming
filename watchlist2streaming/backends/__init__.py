@@ -4,7 +4,7 @@ from .base import Backend
 from .justwatch import JustWatchBackend
 from .tmdb import TMDBBackend
 
-BACKEND_IDS = ("justwatch", "tmdb")
+BACKEND_IDS = ("tmdb", "justwatch")  # the first one is the default
 
 __all__ = ["Backend", "BACKEND_IDS", "JustWatchBackend", "TMDBBackend", "make_backend"]
 
