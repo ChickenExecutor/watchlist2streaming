@@ -45,7 +45,8 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
 - **Movie night** (lightweight version): one person starts it and shares a 4-letter code, the
   others join from their own profile. Before starting, the host picks which lists of each person
   and which of their streaming services count (default: watchlists, everyone's subscriptions and
-  free films; optionally films to rent or buy). After the start the deck is fixed and nobody can
+  free films; optionally films to rent or buy, or *only films on everyone's lists*, the
+  cross-section of the watchlists). After the start the deck is fixed and nobody can
   join. Everyone swipes on their own phone; a film everyone says yes to is a match. Ends after
   24 hours.
 - **Views**: poster cards (12 / 24 / 48 / 96 / all per page), a sortable table, and a *Services* view that counts how many of

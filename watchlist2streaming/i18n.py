@@ -351,6 +351,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "subs_ask_help": "We mark the films you can watch with them. More services can be chosen any time in Settings under \"My subscriptions\".",
         "subs_ask_skip": "Not now",
         "yt_toggle_title": "Include films that are free on YouTube (can be unofficial uploads)",
+        "night_opt_shared": "Only films on everyone's lists",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -678,6 +679,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "subs_ask_help": "Wir markieren die Filme, die du damit sehen kannst. Weitere Dienste kannst du jederzeit in den Einstellungen unter „Meine Abos“ auswählen.",
         "subs_ask_skip": "Später",
         "yt_toggle_title": "Filme einbeziehen, die kostenlos auf YouTube laufen (können inoffizielle Uploads sein)",
+        "night_opt_shared": "Nur Filme, die auf den Listen aller stehen",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

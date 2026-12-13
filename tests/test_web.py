@@ -989,3 +989,47 @@ def test_responses_are_compressed_and_static_files_revalidate(web):
     assert big.headers["Content-Encoding"] == "gzip" and "ETag" not in big.headers
     assert json.loads(gz.decompress(big.raw.read(decode_content=False)))["films"]
     assert "Content-Encoding" not in session.get(base + "/api/config", headers=packed).headers
+
+
+def test_movie_night_can_use_only_films_on_everyones_lists(tmp_path):
+    server, anna, base = start(tmp_path, backend=MixedBackend)
+    ben = requests.Session()
+    ben.trust_env = False
+    try:
+        a_url, b_url = base + "/api/profiles/anna", base + "/api/profiles/ben"
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        anna.post(a_url + "/watchlist", data=SAMPLE_CSV.read_bytes())  # Se7en, Gone Girl, Black Swan, ...
+        ben.post(b_url + "/watchlist", data=(
+            "Date,Name,Year,Letterboxd URI\n2024-01-01,Heat,1995,https://boxd.it/heat\n"
+            "2024-01-01,Se7en,1995,https://boxd.it/se7en\n2024-01-01,Gone Girl,2014,https://boxd.it/gg\n").encode())
+        anna.put(a_url + "/settings", json={"subscriptions": ["Netflix"]})
+        ben.put(b_url + "/settings", json={"subscriptions": ["MUBI"]})
+        wait_idle(anna, a_url)
+        wait_idle(ben, b_url)
+
+        code = anna.post(a_url + "/night", json={}).json()["code"]
+        opts = a_url + f"/night/{code}/options"
+        view = ben.post(b_url + "/night", json={"code": code}).json()
+        assert view["lobby"]["shared"] is False
+        union = view["total"]  # everything either of them could watch
+        assert union >= 4
+
+        assert ben.post(b_url + f"/night/{code}/options", json={"shared": True}).status_code == 400  # host only
+        view = anna.post(opts, json={"shared": True}).json()
+        assert view["lobby"]["shared"] is True
+        assert view["total"] == 2  # Se7en and Gone Girl are on both watchlists; Heat only on Ben's
+        started = anna.post(a_url + f"/night/{code}/start").json()
+        assert sorted(started["queue"]) == ["gone girl|2014", "se7en|1995"]
+        assert started["films"]["se7en|1995"]["on_lists_of"] == ["Anna", "Ben"]
+
+        # switched off again: everything counts
+        code2 = anna.post(a_url + "/night", json={}).json()["code"]
+        ben.post(b_url + "/night", json={"code": code2})
+        assert anna.post(a_url + f"/night/{code2}/options", json={"shared": True}).json()["total"] == 2
+        assert anna.post(a_url + f"/night/{code2}/options", json={"shared": False}).json()["total"] == union
+        # a list left out of the choice leaves the film out of the cross-section too
+        anna.post(a_url + f"/night/{code2}/options", json={"shared": True})
+        assert anna.post(a_url + f"/night/{code2}/options", json={"person": "ben", "lists": []}).json()["total"] == 0
+    finally:
+        server.shutdown()

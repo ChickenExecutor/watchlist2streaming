@@ -4,7 +4,8 @@ Someone (the host) starts a movie night and gets a short code; others join with
 it from their own profile. Until the host presses Start the night is a lobby:
 the host chooses, for every participant, which of their lists and which of their
 streaming services count, and whether free films (free or with ads), films on
-YouTube and films to rent or buy are included. By default it is everyone's watchlist and other
+YouTube and films to rent or buy are included, and whether only films that are on
+everyone's lists (the cross-section) count. By default it is everyone's watchlist and other
 Letterboxd lists, their subscriptions, and free films. Start fixes the deck (it
 is written to ``nights/<code>.json``); nobody can join after that. A film is a
 match when every participant said yes.
@@ -140,6 +141,7 @@ class NightStore:
         options.setdefault("free", True)
         options.setdefault("rent_buy", False)
         options.setdefault("youtube", True)
+        options.setdefault("shared", False)
         options.setdefault("people", {})
         return options
 
@@ -169,7 +171,7 @@ class NightStore:
                 "participants": [profile_id],
                 "answers": {profile_id: []},
                 "started": None,
-                "options": {"free": True, "rent_buy": False, "youtube": True, "people": {}},
+                "options": {"free": True, "rent_buy": False, "youtube": True, "shared": False, "people": {}},
             }
             self._save()
         return self.view(code, profile_id)
@@ -209,14 +211,14 @@ class NightStore:
     def set_options(self, code: str, profile_id: str, changes: dict) -> dict:
         """The host changes what goes into the deck (only in the lobby).
 
-        ``changes`` may hold ``free``, ``youtube`` and ``rent_buy`` (bool), and ``person``
+        ``changes`` may hold ``free``, ``youtube``, ``rent_buy`` and ``shared`` (bool), and ``person``
         (a participant's profile id) with ``lists`` (list ids) and/or
         ``services`` (names from that participant's subscriptions).
         """
         with self._lock:
             night = self._host_lobby(code, profile_id)
             options = self._options(night)
-            for flag in ("free", "youtube", "rent_buy"):
+            for flag in ("free", "youtube", "rent_buy", "shared"):
                 if flag in changes:
                     options[flag] = bool(changes[flag])
             person = changes.get("person")
@@ -407,7 +409,8 @@ class NightStore:
         profiles = self._profiles(night)
         options = self._options(night)
         choices = {p.id: self._choice(night, p) for p in profiles}
-        stamp = (json.dumps([options["free"], options["youtube"], options["rent_buy"], choices, self._country(night)],
+        stamp = (json.dumps([options["free"], options["youtube"], options["rent_buy"], options["shared"], choices,
+                             self._country(night)],
                             sort_keys=True),) + tuple(
             (p.id, _mtime(p.results_path), _mtime(p.watchlist_path), _mtime(p.settings_path), _mtime(p.lists_path))
             for p in profiles
@@ -431,6 +434,7 @@ class NightStore:
 
         country = self._country(night)
         films: dict[str, dict] = {}
+        owners: dict[str, set[str]] = {}  # film -> profiles that have it on a chosen list
         for profile in profiles:
             results = profile.results()
             stored = results.get("films") or {}
@@ -464,10 +468,14 @@ class NightStore:
                             "on_lists_of": [],
                         }
                     film["on_lists_of"].append(profile.name)
+                    owners.setdefault(entry.key, set()).add(profile.id)
                     if film["rating"] is None and show_rating:
                         url = film_url(entry.uri)
                         rating = self.ratings.peek(url)[1] if url else None
                         film["rating"] = rating.value if rating else None
+        if options["shared"]:  # the cross-section: on a chosen list of every participant
+            everyone = {p.id for p in profiles}
+            films = {k: f for k, f in films.items() if owners[k] >= everyone}
         deck = sorted(films, key=lambda k: _order(night["code"], k))
         self._deck_cache[night["code"]] = (stamp, deck, films)
         return deck, films
@@ -495,7 +503,7 @@ class NightStore:
                 "services": [{"name": n, "on": n in services} for n in profile.settings().subscriptions],
             })
         return {"free": options["free"], "youtube": options["youtube"], "youtube_on": self.youtube_on(),
-                "rent_buy": options["rent_buy"], "country": self._country(night),
+                "rent_buy": options["rent_buy"], "shared": options["shared"], "country": self._country(night),
                 "any_service": any_service, "people": people}
 
     def _votes(self, night: dict) -> dict[str, list[str]]:

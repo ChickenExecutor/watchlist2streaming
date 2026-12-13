@@ -1339,6 +1339,7 @@ function nightLobby() {
     flag("free", t("night_opt_free")),
     lobby.youtube_on ? flag("youtube", "⚠️ " + t("night_opt_youtube")) : null,
     flag("rent_buy", t("night_opt_rent_buy")),
+    lobby.people.length > 1 ? flag("shared", "🤝 " + t("night_opt_shared")) : null,
     lobby.country ? h("p", { class: "note" }, "📍 " + t("night_country", { country: countryName(lobby.country) })) : null,
     h("p", { class: "lobby-count" }, t("night_deck_count", { count: v.total })),
     host ? h("button", { class: "primary", disabled: !v.total, onclick: nightStart }, t("night_begin")) : null);
