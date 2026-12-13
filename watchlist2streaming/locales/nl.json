@@ -279,5 +279,6 @@
 "subs_ask_skip": "Niet nu",
 "yt_toggle_title": "Films meenemen die gratis op YouTube staan (kunnen onofficiële uploads zijn)",
 "night_opt_shared": "Alleen films die op ieders lijst staan",
+"saved_rename": "Geef de lijst een naam (leeg = standaardnaam)",
 "date_format": "%d-%m-%Y %H:%M"
 }

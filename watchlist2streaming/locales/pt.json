@@ -279,5 +279,6 @@
 "subs_ask_skip": "Agora não",
 "yt_toggle_title": "Incluir filmes grátis no YouTube (podem ser envios não oficiais)",
 "night_opt_shared": "Apenas filmes que estão nas listas de todos",
+"saved_rename": "Nome da lista (vazio = nome predefinido)",
 "date_format": "%d/%m/%Y %H:%M"
 }

@@ -913,6 +913,8 @@ function savedLists() {
 
 function listLabel(meta) {
   const when = formatDate(meta.created);
+  if (meta.kind === "swipe" && meta.name) return "🃏 " + meta.name;
+  if (meta.kind === "night" && meta.name) return "🍿 " + meta.name;
   if (meta.kind === "swipe") return "🃏 " + t("saved_swipe", { date: when });
   if (meta.kind === "night") return "🍿 " + t("saved_night", { date: when });
   return meta.name || meta.id;
@@ -944,6 +946,17 @@ async function deleteLists(path, confirmText) {
   }
 }
 
+async function renameList(meta) {
+  const name = prompt(t("saved_rename"), meta.name || "");
+  if (name === null) return;
+  try {
+    await api("PUT", `/profiles/${state.profile.id}/lists/${meta.id}`, { name });
+    await reloadProfile();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 function savedSection(subs) {
   const saved = savedLists();
   if (!saved.length) return null;
@@ -959,6 +972,10 @@ function savedSection(subs) {
       return h("details", { class: "saved-item" },
         h("summary", {},
           h("span", { class: "saved-label" }, listLabel(meta), h("small", {}, details.join(" · "))),
+          h("button", {
+            class: "inline-btn", title: t("saved_rename"), "aria-label": t("saved_rename"),
+            onclick: (e) => { e.preventDefault(); renameList(meta); },
+          }, "✏️"),
           h("button", {
             class: "inline-btn", title: t("saved_delete"), "aria-label": t("saved_delete"),
             onclick: (e) => { e.preventDefault(); deleteLists("/" + meta.id); },

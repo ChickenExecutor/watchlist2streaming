@@ -293,6 +293,16 @@ class App:
         return profile.save_list("swipe", entries, list_id=str(list_id) if list_id else None, filters=filters,
                                  swiped=max(0, min(swiped, 100000)))
 
+    def rename_list(self, profile_id: str, list_id: str, name: object) -> dict:
+        """Give a saved swipe/night list a name of the user's own; empty restores the default."""
+        profile = self.store.get(profile_id)
+        meta = profile.get_list(list_id)
+        if meta.get("kind") not in SAVED_KINDS:
+            raise ProfileError("Only saved results can be renamed.")
+        name = " ".join(str(name or "").split())[:60]
+        profile.update_list_meta(list_id, name=name)
+        return {"id": list_id, "name": name}
+
     def add_letterboxd_list(self, profile_id: str, url: str) -> dict:
         profile = self.store.get(profile_id)
         if not profile.settings().letterboxd_tos_ack:
@@ -589,6 +599,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._report_fake(profile)
         if method == "POST" and action == "/saved":
             return self._json(app.save_swipe(pid, self._json_body()))
+        if method == "PUT" and action == "/lists" and sub:
+            return self._json(app.rename_list(pid, sub, self._json_body().get("name")))
         if method == "POST" and action == "/lists" and sub is None:
             return self._json(app.add_letterboxd_list(pid, str(self._json_body().get("url", ""))), 201)
         if method == "POST" and action == "/lists" and sub == "import":

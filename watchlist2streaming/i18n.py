@@ -352,6 +352,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "subs_ask_skip": "Not now",
         "yt_toggle_title": "Include films that are free on YouTube (can be unofficial uploads)",
         "night_opt_shared": "Only films on everyone's lists",
+        "saved_rename": "Name this list (empty = default name)",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -680,6 +681,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "subs_ask_skip": "Später",
         "yt_toggle_title": "Filme einbeziehen, die kostenlos auf YouTube laufen (können inoffizielle Uploads sein)",
         "night_opt_shared": "Nur Filme, die auf den Listen aller stehen",
+        "saved_rename": "Liste benennen (leer = Standardname)",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

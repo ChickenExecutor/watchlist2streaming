@@ -781,9 +781,18 @@ def test_saved_swipe_results(web):
     assert session.post(url + "/saved", json={"keys": [], "id": saved["id"]}).json() == {"id": None}
     assert [m["id"] for m in session.get(url).json()["lists"]] == ["watchlist"]
 
-    one = session.post(url + "/saved", json={"keys": keys[:1]}).json()
+    lid = session.post(url + "/saved", json={"keys": keys[:1]}).json()["id"]
+    # a saved list can be named; the name survives re-saving; empty restores the default
+    assert session.put(url + "/lists/" + lid, json={"name": "  Friday   picks " + "x" * 80}).json()["name"].startswith("Friday picks x")
+    meta = [m for m in session.get(url).json()["lists"] if m["id"] == lid][0]
+    assert len(meta["name"]) == 60
+    session.post(url + "/saved", json={"keys": keys[:2], "id": lid})
+    assert [m for m in session.get(url).json()["lists"] if m["id"] == lid][0]["name"] == meta["name"]
+    assert session.put(url + "/lists/" + lid, json={"name": ""}).json()["name"] == ""
+    assert session.put(url + "/lists/watchlist", json={"name": "x"}).status_code >= 400
+
     session.post(url + "/saved", json={"keys": keys[1:2]})
-    assert session.delete(url + "/lists/" + one["id"]).json() == {"deleted": 1}
+    assert session.delete(url + "/lists/" + lid).json() == {"deleted": 1}
     assert session.delete(url + "/lists/watchlist").json() == {"deleted": 0}  # the watchlist stays
     assert session.delete(url + "/lists?kind=saved").json() == {"deleted": 1}
     assert [m["id"] for m in session.get(url).json()["lists"]] == ["watchlist"]
