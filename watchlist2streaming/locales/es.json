@@ -277,5 +277,6 @@
 "subs_ask_title": "¿Qué suscripciones tienes?",
 "subs_ask_help": "Marcamos las películas que puedes ver con ellas. Puedes elegir más servicios en cualquier momento en Ajustes, en «Mis suscripciones».",
 "subs_ask_skip": "Ahora no",
+"yt_toggle_title": "Incluir películas gratis en YouTube (pueden ser subidas no oficiales)",
 "date_format": "%d/%m/%Y %H:%M"
 }

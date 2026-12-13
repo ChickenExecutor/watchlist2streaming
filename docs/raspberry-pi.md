@@ -90,6 +90,10 @@ search hasn't reached yet because of the daily limit, in the order it will searc
 searches, and still works once the 90 are used up: it then takes what's left of YouTube's own
 10,000 daily units (about 10 more searches), until YouTube says the quota is used up.
 
+Everyone can switch YouTube off for their own profile with the **▶️ YouTube** button next to the
+search box (it is its own switch, not a filter). Films that are only free on YouTube then show as
+not available; the choice is saved with the profile.
+
 **Search finds can be unofficial (pirated or fake) uploads.** The app marks every YouTube link with
 ⚠️ and says so below the films. Under **Settings → Free films on YouTube** an admin sees what the
 search found, by channel, and can block a channel whose videos are fake or not the film.

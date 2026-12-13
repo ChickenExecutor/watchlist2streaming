@@ -419,10 +419,24 @@ function groupOffers(offers) {
     a.provider.localeCompare(b.provider));
 }
 
-/** All films of the profile: with grouped services when "Simplify services" is on. */
+function showYoutube() {
+  return state.profile.settings.show_youtube !== false;
+}
+
+function hasYoutube(film) {
+  return (film.availability?.offers || []).some((o) => o.provider === YOUTUBE);
+}
+
+/** All films of the profile: without YouTube when it is switched off, with grouped services when "Simplify services" is on. */
 function allFilms() {
-  if (!simplify()) return state.profile.films;
-  return state.profile.films.map((film) => (film.availability
+  let all = state.profile.films;
+  if (!showYoutube()) {  // the films keep everything else; a film only on YouTube then has no offer
+    all = all.map((film) => (hasYoutube(film)
+      ? { ...film, availability: { ...film.availability, offers: film.availability.offers.filter((o) => o.provider !== YOUTUBE) } }
+      : film));
+  }
+  if (!simplify()) return all;
+  return all.map((film) => (film.availability
     ? { ...film, availability: { ...film.availability, offers: groupOffers(film.availability.offers || []) } }
     : film));
 }
@@ -617,7 +631,24 @@ function searchBar() {
     rerenderKeepingFocus(input);
   });
   const active = activeFilterCount();
-  return h("div", { class: "searchbar" }, input,
+  // its own switch, not a filter: it stays when the filters are cleared
+  const on = showYoutube();
+  const youtube = on && !state.profile.films.some(hasYoutube) ? null : h("button", {
+    class: "yt-toggle" + (on ? " on" : ""), title: t("yt_toggle_title"), "aria-label": t("yt_toggle_title"),
+    "aria-pressed": String(on),
+    onclick: async () => {
+      try {
+        await saveSettings({ show_youtube: !on });
+        state.filters.providers = state.filters.providers.filter((x) => x !== YOUTUBE);
+        saveFilters();
+        state.page = 1;
+        render();
+      } catch (e) {
+        toast(e.message);
+      }
+    },
+  }, (on ? "▶️" : "⏸️") + " YouTube");
+  return h("div", { class: "searchbar" }, input, youtube,
     h("button", { onclick: () => { state.showFilters = !state.showFilters; render(); } },
       t("filters_button") + (active ? ` (${active})` : "")));
 }

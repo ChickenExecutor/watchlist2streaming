@@ -277,5 +277,6 @@
 "subs_ask_title": "Quels abonnements avez-vous ?",
 "subs_ask_help": "Nous marquons les films que vous pouvez regarder avec. D'autres services peuvent être choisis à tout moment dans les réglages, sous « Mes abonnements ».",
 "subs_ask_skip": "Plus tard",
+"yt_toggle_title": "Inclure les films gratuits sur YouTube (peuvent être des mises en ligne non officielles)",
 "date_format": "%d/%m/%Y %H:%M"
 }

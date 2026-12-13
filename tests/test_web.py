@@ -127,6 +127,9 @@ def test_settings_validation(web):
     assert session.put(url, json={"backend": "evil"}).status_code == 400
     assert session.put(url, json={"letterboxd_user": "../admin"}).status_code == 400
     assert session.put(url, json={"page_size": 7}).json()["page_size"] == 24
+    assert session.get(base + "/api/profiles/anna").json()["settings"]["show_youtube"] is True  # on by default
+    assert session.put(url, json={"show_youtube": 0}).json()["show_youtube"] is False
+    assert session.put(url, json={"show_youtube": True}).json()["show_youtube"] is True
 
 
 def test_subscription_question_is_asked_until_it_was_answered(web, tmp_path):
