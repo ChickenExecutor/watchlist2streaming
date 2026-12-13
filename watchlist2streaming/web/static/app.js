@@ -802,35 +802,16 @@ function offerChips(offers, subs, film) {
 
 const YOUTUBE = "YouTube";
 
-const AMAZON_SITES = { DE: "de", AT: "de", GB: "co.uk", FR: "fr", ES: "es", IT: "it", NL: "nl", JP: "co.jp",
-  CA: "ca", AU: "com.au", IN: "in", BR: "com.br", MX: "com.mx" };
-// Where a service's own search page lives; {q} is the film title.
-const PROVIDER_SEARCH = [
-  [/netflix/i, "https://www.netflix.com/search?q={q}"],
-  [/disney/i, "https://www.disneyplus.com/search/{q}"],
-  [/^(hbo )?max$|hbo max/i, "https://play.max.com/search?q={q}"],
-  [/amazon|prime video/i, () => `https://www.amazon.${AMAZON_SITES[myCountry()] || "com"}/s?k={q}&i=instant-video`],
-  [/apple tv/i, "https://tv.apple.com/search?term={q}"],
-  [/paramount/i, "https://www.paramountplus.com/search/?q={q}"],
-  [/mubi/i, "https://mubi.com/search/films?query={q}"],
-  [/youtube/i, "https://www.youtube.com/results?search_query={q}"],
-  [/google play/i, "https://play.google.com/store/search?q={q}&c=movies"],
-  [/rakuten/i, "https://rakuten.tv/search?q={q}"],
-  [/crunchyroll/i, "https://www.crunchyroll.com/search?q={q}"],
-];
-
-/** The link of an offer: the service's own site when we only have a JustWatch/TMDB page. */
+/** The link of an offer: a TMDB/JustWatch page is swapped for the service's own film page, looked up on click. */
 function offerUrl(offer, film) {
   const own = offer.url && safeUrl(offer.url);
-  if (own && !/(^|\.)(justwatch|themoviedb)\.[a-z]+$/i.test(new URL(offer.url).hostname)) return offer.url;
-  const title = film && (film.name || displayTitle(film));
-  if (!title) return offer.url;
-  for (const [re, target] of PROVIDER_SEARCH) {
-    if (!re.test(offer.provider || "")) continue;
-    const base = typeof target === "function" ? target() : target;
-    return base.replace("{q}", encodeURIComponent(title + (film.year && !/netflix|disney/i.test(offer.provider) ? " " + film.year : "")));
-  }
-  return offer.url;
+  const generic = !own || /(^|\.)(justwatch|themoviedb)\.[a-z]+$/i.test(new URL(offer.url).hostname);
+  if (!generic || !film || !state.profile) return offer.url;
+  const q = new URLSearchParams({
+    title: film.name, year: film.year || "", provider: offer.provider, type: offer.type,
+    country: film.country || myCountry(),
+  });
+  return `/api/profiles/${encodeURIComponent(state.profile.id)}/go?${q}`;
 }
 
 function offerChip(offer, mine, film) {

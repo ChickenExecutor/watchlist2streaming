@@ -21,6 +21,7 @@ from ..cache import AvailabilityCache
 from ..countries import COUNTRIES, DEFAULT_COUNTRY, country_language
 from ..ratings import RatingCache, fetch_ratings, film_url
 from ..grouping import subscribed
+from ..models import canonical_provider
 from ..service import lookup_all
 from .store import Profile, ProfileError, ProfileStore
 
@@ -46,6 +47,8 @@ class JobRunner:
         self.store = store
         self.cache = cache
         self.make_backend = make_backend
+        self._links: dict = {}
+        self._links_lock = threading.Lock()
         self.tmdb_key = tmdb_key
         self.country = country
         self.max_workers = max_workers
@@ -334,6 +337,30 @@ class JobRunner:
             finished_at=datetime.now().isoformat(timespec="seconds"),
         )
 
+
+    def direct_link(self, title: str, year: int | None, provider: str, offer_type: str, country: str) -> str | None:
+        """The service's own page for a film (JustWatch knows it; TMDB does not), or JustWatch's page as fallback."""
+        if country not in COUNTRIES:
+            country = DEFAULT_COUNTRY
+        cache_key = (title.lower(), year, country)
+        with self._links_lock:
+            found = self._links.get(cache_key)
+        if found is None:
+            try:
+                backend = self.make_backend("justwatch", tmdb_key=self.tmdb_key, country=country, language="en")
+                found = backend.lookup(title, year)
+            except Exception as exc:
+                log.warning("Direct link for %s failed: %s", title, exc)
+                return None
+            with self._links_lock:
+                if len(self._links) > 500:
+                    self._links.clear()
+                self._links[cache_key] = found
+        norm = lambda n: "".join(c for c in canonical_provider(n or "").lower() if c.isalnum())  # noqa: E731
+        want = norm(provider)
+        matches = [o for o in found.offers if o.url and norm(o.provider) == want]
+        matches.sort(key=lambda o: o.type != offer_type)
+        return matches[0].url if matches else found.link
 
     def offers_in(self, profile: Profile, country: str, entries: list) -> dict[str, dict]:
         """What a profile's films offer in another country (a movie night elsewhere): {key: availability}.

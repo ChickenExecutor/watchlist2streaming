@@ -1042,3 +1042,26 @@ def test_movie_night_can_use_only_films_on_everyones_lists(tmp_path):
         assert anna.post(a_url + f"/night/{code2}/options", json={"person": "ben", "lists": []}).json()["total"] == 0
     finally:
         server.shutdown()
+
+
+def test_go_redirects_to_the_services_own_film_page(tmp_path):
+    class Linked(FakeBackend):
+        def lookup(self, title, year):
+            return Availability(found=True, title=title, year=year, link="https://www.justwatch.com/de/film/x", offers=[
+                Offer("Netflix", "flatrate", url="https://www.netflix.com/title/123"),
+                Offer("Amazon Prime Video", "rent", url="https://www.amazon.de/dp/B0"),
+            ])
+
+    server, session, base = start(tmp_path, backend=Linked)
+    try:
+        session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+        go = base + "/api/profiles/anna/go?title=Heat&year=1995&country=DE&provider="
+        shown = session.get(go + "Netflix&type=flatrate", allow_redirects=False)
+        assert shown.status_code == 302 and shown.headers["Location"] == "https://www.netflix.com/title/123"
+        amazon = session.get(go + "Prime%20Video&type=rent", allow_redirects=False)
+        assert amazon.headers["Location"] == "https://www.amazon.de/dp/B0"
+        other = session.get(go + "Mubi&type=flatrate", allow_redirects=False)  # not offered: the JustWatch page
+        assert other.headers["Location"] == "https://www.justwatch.com/de/film/x"
+        assert session.get(base + "/api/profiles/anna/go?provider=x", allow_redirects=False).status_code == 400
+    finally:
+        server.shutdown()

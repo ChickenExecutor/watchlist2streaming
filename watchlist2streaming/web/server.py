@@ -19,6 +19,7 @@ import secrets
 import socket
 import threading
 import time
+from urllib.parse import parse_qs, urlparse
 from dataclasses import asdict
 from http import HTTPStatus
 from http.cookies import SimpleCookie
@@ -461,6 +462,19 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Request too large")
         return self.rfile.read(length) if length else b""
 
+    def _go(self, query: str) -> None:
+        """Send the browser to a streaming service's page for a film."""
+        q = {k: v[0] for k, v in parse_qs(query).items()}
+        title = q.get("title", "").strip()[:200]
+        if not title:
+            return self._error(400, "Missing title")
+        year = int(q["year"]) if q.get("year", "").isdigit() else None
+        url = self.app.jobs.direct_link(
+            title, year, q.get("provider", "")[:80], q.get("type", ""), q.get("country", "").upper())
+        if not url or urlparse(url).scheme not in ("http", "https"):
+            return self._error(404, "No link found")
+        self._send(302, b"", "text/plain", {"Location": url})
+
     def _json_body(self) -> dict:
         try:
             data = json.loads(self._body() or b"{}")
@@ -595,6 +609,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "GET" and action == "":
             return self._json(app.profile_view(pid))
+        if method == "GET" and action == "/go":
+            return self._go(self.path.split("?", 1)[1] if "?" in self.path else "")
         if method == "POST" and action == "/fake":
             return self._report_fake(profile)
         if method == "POST" and action == "/saved":
