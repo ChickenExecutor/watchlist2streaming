@@ -13,7 +13,7 @@ from .models import canonical_provider
 class Settings:
     subscriptions: list[str] = field(default_factory=list)
     subscriptions_asked: bool = False  # the "which subscriptions do you have?" dialog was answered or skipped
-    backend: str = "tmdb"  # needs a TMDB key; JustWatch works without one
+    backend: str = "justwatch"  # TMDB needs a key (and is cross-checked against JustWatch)
     letterboxd_user: str = ""
     last_sync: str = ""  # ISO timestamp of the last successful Letterboxd sync
     letterboxd_tos_ack: bool = False  # user acknowledged the Terms of Use warning for syncing

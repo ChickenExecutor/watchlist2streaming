@@ -42,6 +42,7 @@ class Offer:
     url: str | None = None
     logo: str | None = None
     quality: str | None = None
+    check: str | None = None  # "tmdb_only" / "jw_only": the two data sources disagree
 
     def price_label(self) -> str:
         if self.price is None:

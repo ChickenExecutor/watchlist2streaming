@@ -353,6 +353,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_toggle_title": "Include films that are free on YouTube (can be unofficial uploads)",
         "night_opt_shared": "Only films on everyone's lists",
         "saved_rename": "Name this list (empty = default name)",
+        "offer_tmdb_only": "Only TMDB lists this offer, JustWatch does not – it may be out of date.",
+        "offer_jw_only": "Only JustWatch lists this offer, TMDB does not.",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -682,6 +684,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "yt_toggle_title": "Filme einbeziehen, die kostenlos auf YouTube laufen (können inoffizielle Uploads sein)",
         "night_opt_shared": "Nur Filme, die auf den Listen aller stehen",
         "saved_rename": "Liste benennen (leer = Standardname)",
+        "offer_tmdb_only": "Nur TMDB führt dieses Angebot, JustWatch nicht – es könnte veraltet sein.",
+        "offer_jw_only": "Nur JustWatch führt dieses Angebot, TMDB nicht.",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

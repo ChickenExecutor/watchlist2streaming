@@ -280,5 +280,7 @@
 "yt_toggle_title": "Inclure les films gratuits sur YouTube (peuvent être des mises en ligne non officielles)",
 "night_opt_shared": "Seulement les films présents sur les listes de tous",
 "saved_rename": "Nommer cette liste (vide = nom par défaut)",
+"offer_tmdb_only": "Seul TMDB indique cette offre, pas JustWatch – elle est peut-être périmée.",
+"offer_jw_only": "Seul JustWatch indique cette offre, pas TMDB.",
 "date_format": "%d/%m/%Y %H:%M"
 }

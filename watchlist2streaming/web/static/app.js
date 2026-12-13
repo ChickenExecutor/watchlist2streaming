@@ -817,9 +817,10 @@ function offerUrl(offer, film) {
 function offerChip(offer, mine, film) {
   const youtube = offer.provider === YOUTUBE;
   const label = offer.provider + (offer.price !== null && offer.price !== undefined ? " · " + priceLabel(offer) : "") +
-    (youtube ? " ⚠️" : "");
+    (youtube ? " ⚠️" : "") + (offer.check ? " ❔" : "");
   const tooltip = t("offer_on", { type: t("offer_" + offer.type), provider: offer.provider }) +
-    (offer.quality ? ` (${offer.quality})` : "") + (youtube ? "\n" + t("yt_disclaimer") : "");
+    (offer.quality ? ` (${offer.quality})` : "") + (youtube ? "\n" + t("yt_disclaimer") : "") +
+    (offer.check ? "\n" + t("offer_" + offer.check) : "");
   const children = [offer.logo ? h("img", { src: offer.logo, alt: "", loading: "lazy" }) : null, h("span", {}, label)];
   const cls = "offer" + (mine ? " mine" : "");
   const url = offerUrl(offer, film);

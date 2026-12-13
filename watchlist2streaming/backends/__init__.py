@@ -1,10 +1,11 @@
 """Availability backends. Each one turns (title, year) into offers for one country."""
 
 from .base import Backend
+from .crosscheck import CrossCheckBackend
 from .justwatch import JustWatchBackend
 from .tmdb import TMDBBackend
 
-BACKEND_IDS = ("tmdb", "justwatch")  # the first one is the default
+BACKEND_IDS = ("justwatch", "tmdb")  # the first one is the default
 
 __all__ = ["Backend", "BACKEND_IDS", "JustWatchBackend", "TMDBBackend", "backend_language", "make_backend"]
 
@@ -38,11 +39,16 @@ def backend_language(backend_id: str, language: str) -> str:
 
 
 def make_backend(
-    backend_id: str, *, tmdb_key: str | None = None, country: str = "DE", language: str = "en"
+    backend_id: str, *, tmdb_key: str | None = None, country: str = "DE", language: str = "en",
+    crosscheck: bool = True,
 ) -> Backend:
     """Build a backend. `language` (en, de, fr, ...) sets the language of titles and posters."""
     if backend_id == "tmdb":
-        return TMDBBackend(tmdb_key or "", country=country, language=backend_language("tmdb", language))
+        tmdb = TMDBBackend(tmdb_key or "", country=country, language=backend_language("tmdb", language))
+        if not crosscheck:
+            return tmdb
+        second = JustWatchBackend(country=country, language="en")  # only its offers are used
+        return CrossCheckBackend(tmdb, second)
     if backend_id == "justwatch":
         return JustWatchBackend(country=country, language=backend_language("justwatch", language))
     raise ValueError(f"Unknown backend: {backend_id}")

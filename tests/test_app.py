@@ -250,12 +250,13 @@ def test_swipe_through_filtered_films(app, tmp_path):
     assert app.button(key="swipe_start").label == f"Start ({shown} films)"
 
 
-def test_tmdb_is_default_and_asks_for_a_key(app, tmp_path, monkeypatch):
+def test_justwatch_is_default_and_tmdb_asks_for_a_key(app, tmp_path, monkeypatch):
     monkeypatch.delenv("TMDB_API_KEY")
     shutil.copy(SAMPLE_CSV, tmp_path / "watchlist.csv")
     app.run()
     assert not app.exception
-    assert app.radio(key="backend").value == "tmdb"
+    assert app.radio(key="backend").value == "justwatch"  # works without a key
+    app.radio(key="backend").set_value("tmdb").run()
     assert "TMDB API key" in app.warning[0].value
-    app.radio(key="backend").set_value("justwatch").run()  # works without a key
+    app.radio(key="backend").set_value("justwatch").run()
     assert {m.label: m.value for m in app.metric}["Films on watchlist"] == "7"

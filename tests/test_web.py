@@ -224,7 +224,7 @@ def test_tmdb_offered_and_used_when_key_is_set(tmp_path):
     jobs = JobRunner(store, AvailabilityCache(tmp_path / "cache.json"), factory,
                      tmdb_key="dummy-key", refresh_hour=None)
     app = App(tmp_path, tmdb_key="dummy-key", jobs=jobs)
-    assert app.config(True)["backends"] == ["tmdb", "justwatch"]
+    assert app.config(True)["backends"] == ["justwatch", "tmdb"]
 
     store.create("Anna", "pw1234").save_watchlist(SAMPLE_CSV.read_bytes())
     app.update_settings("anna", {"backend": "tmdb", "language": "de"})
@@ -708,7 +708,10 @@ def test_new_profiles_use_tmdb_or_justwatch_without_key(tmp_path):
 
     store = ProfileStore(tmp_path)
     store.create("Anna", "anna-pw").save_watchlist(SAMPLE_CSV.read_bytes())
-    assert store.get("anna").settings().backend == "tmdb"  # the default
+    assert store.get("anna").settings().backend == "justwatch"  # the default
+    chosen = store.get("anna").settings()
+    chosen.backend = "tmdb"
+    store.get("anna").save_settings(chosen)
 
     jobs = JobRunner(store, AvailabilityCache(tmp_path / "c.json"), factory, refresh_hour=None)  # no key
     jobs.run("anna")
@@ -1065,3 +1068,27 @@ def test_go_redirects_to_the_services_own_film_page(tmp_path):
         assert session.get(base + "/api/profiles/anna/go?provider=x", allow_redirects=False).status_code == 400
     finally:
         server.shutdown()
+
+
+def test_tmdb_offers_are_checked_against_justwatch():
+    from watchlist2streaming.backends.crosscheck import CrossCheckBackend, merge
+
+    tmdb = Availability(found=True, offers=[Offer("Disney Plus", "flatrate"), Offer("Netflix", "flatrate"),
+                                            Offer("Apple TV", "rent", 3.99)])
+    jw = Availability(found=True, runtime=170, offers=[Offer("Netflix", "flatrate", url="https://netflix.com/t/1"),
+                                                       Offer("Apple TV", "rent"), Offer("Max", "flatrate")])
+    merged = {(o.provider, o.type): o.check for o in merge(tmdb, jw).offers}
+    assert merged == {("Disney Plus", "flatrate"): "tmdb_only", ("Netflix", "flatrate"): None,
+                      ("Apple TV", "rent"): None, ("HBO Max", "flatrate"): "jw_only"}
+    assert merge(tmdb, jw).runtime == 170
+    assert merge(tmdb, Availability(found=False)) is tmdb  # JustWatch does not know the film: no judgement
+
+    class Down(FakeBackend):
+        def lookup(self, title, year):
+            raise RuntimeError("blocked")
+
+    class Primary(FakeBackend):
+        id = "tmdb"
+
+    both = CrossCheckBackend(Primary(), Down())
+    assert both.id == "tmdb" and both.lookup("Heat", 1995).found  # a failing second opinion changes nothing
