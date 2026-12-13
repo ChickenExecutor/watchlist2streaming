@@ -72,7 +72,7 @@ class Availability:
     def from_dict(cls, data: dict) -> "Availability":
         known = cls.__dataclass_fields__
         data = {k: v for k, v in data.items() if k in known}
-        data["offers"] = [Offer(**o) for o in data.get("offers", [])]
+        data["offers"] = [_membership(Offer(**o)) for o in data.get("offers", [])]
         return cls(**data)
 
     @classmethod
@@ -100,10 +100,22 @@ def canonical_provider(name: str) -> str:
     return _RENAMES.get(name.casefold(), name)
 
 
+# "Free" services that need a library card: for most people that is a membership, not free
+LIBRARY_SERVICES = ("filmfriend", "onleihe", "kanopy", "hoopla")
+
+
+def _membership(offer: Offer) -> Offer:
+    """Library services count as subscriptions (turn them on in Settings if you have a card)."""
+    if offer.type in ("free", "ads") and any(n in (offer.provider or "").lower() for n in LIBRARY_SERVICES):
+        return replace(offer, type="flatrate")
+    return offer
+
+
 def dedupe_offers(offers: list[Offer]) -> list[Offer]:
     """Keep one offer per (provider, type): the cheapest one if prices are known."""
     best: dict[tuple[str, str], Offer] = {}
     for offer in offers:
+        offer = _membership(offer)
         if canonical_provider(offer.provider) != offer.provider:
             offer = replace(offer, provider=canonical_provider(offer.provider))
         key = (offer.provider, offer.type)

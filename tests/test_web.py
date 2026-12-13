@@ -1092,3 +1092,12 @@ def test_tmdb_offers_are_checked_against_justwatch():
 
     both = CrossCheckBackend(Primary(), Down())
     assert both.id == "tmdb" and both.lookup("Heat", 1995).found  # a failing second opinion changes nothing
+
+
+def test_library_card_services_are_memberships_not_free():
+    from watchlist2streaming.models import dedupe_offers
+
+    offers = dedupe_offers([Offer("Filmfriend", "free"), Offer("Pluto TV", "ads"), Offer("Netflix", "flatrate")])
+    assert {o.provider: o.type for o in offers} == {"Filmfriend": "flatrate", "Pluto TV": "ads", "Netflix": "flatrate"}
+    old = Availability.from_dict({"found": True, "offers": [{"provider": "filmfriend", "type": "free"}]})
+    assert old.offers[0].type == "flatrate"  # results stored before the change
