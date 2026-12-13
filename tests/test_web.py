@@ -960,3 +960,32 @@ def test_profiles_choose_their_country_and_movie_nights_use_the_hosts(tmp_path):
         assert [o["provider"] for o in ben.get(b_url).json()["films"][0]["availability"]["offers"]] == ["Netflix"]
     finally:
         server.shutdown()
+
+
+def test_responses_are_compressed_and_static_files_revalidate(web):
+    import gzip as gz
+
+    session, base = web
+    plain = {"Accept-Encoding": "identity"}
+    packed = {"Accept-Encoding": "gzip"}
+    for path in ("/app.js", "/app.css", "/api/i18n"):
+        raw = session.get(base + path, headers=plain)
+        assert "Content-Encoding" not in raw.headers
+        small = session.get(base + path, headers=packed, stream=True)
+        assert small.headers["Content-Encoding"] == "gzip" and small.headers["Vary"] == "Accept-Encoding"
+        body = small.raw.read(decode_content=False)
+        assert len(body) < len(raw.content) / 2 and gz.decompress(body) == raw.content
+        # asking again with the ETag: unchanged, nothing is sent
+        etag = small.headers["ETag"]
+        assert raw.headers["ETag"] == etag
+        again = session.get(base + path, headers={**packed, "If-None-Match": etag})
+        assert again.status_code == 304 and again.content == b""
+        assert session.get(base + path, headers={**packed, "If-None-Match": '"other"'}).status_code == 200
+    # data is compressed too (a profile's films are big), small answers are left alone
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+    session.post(base + "/api/profiles/anna/watchlist", data=SAMPLE_CSV.read_bytes())
+    wait_idle(session, base + "/api/profiles/anna")
+    big = session.get(base + "/api/profiles/anna", headers=packed, stream=True)
+    assert big.headers["Content-Encoding"] == "gzip" and "ETag" not in big.headers
+    assert json.loads(gz.decompress(big.raw.read(decode_content=False)))["films"]
+    assert "Content-Encoding" not in session.get(base + "/api/config", headers=packed).headers

@@ -73,6 +73,7 @@ class NightStore:
         self.offers_in = offers_in
         self._lock = threading.Lock()
         self._deck_cache: dict[str, tuple[tuple, list[str], dict[str, dict]]] = {}  # lobby previews
+        self._results_country: dict[str, tuple[float, str]] = {}  # profile id -> (results mtime, its country)
         self._frozen: dict[str, tuple[list[str], dict[str, dict]]] = {}  # started nights
         try:
             self._nights: dict[str, dict] = json.loads(self.path.read_text(encoding="utf-8"))
@@ -233,6 +234,16 @@ class NightStore:
             self._save()
         return self.view(night["code"], profile_id, with_films=False)
 
+    def _country_of_results(self, profile) -> str:
+        """The country a profile's results are for, read again only when they changed (polls come every 3 s)."""
+        stamp = _mtime(profile.results_path)
+        cached = self._results_country.get(profile.id)
+        if cached and cached[0] == stamp:
+            return cached[1]
+        country = profile.results().get("country", DEFAULT_COUNTRY)
+        self._results_country[profile.id] = (stamp, country)
+        return country
+
     def _warm(self, code: str) -> None:
         """Look up guests' films in the host's country before the lock: building the deck then only reads the cache."""
         if self.offers_in is None:
@@ -245,7 +256,7 @@ class NightStore:
             country = self._country(night)
             todo = []
             for profile in self._profiles(night):
-                if profile.results().get("country", DEFAULT_COUNTRY) != country:
+                if self._country_of_results(profile) != country:
                     by_list = profile.entries_by_list()
                     lists = self._choice(night, profile)[0]
                     todo.append((profile, list({e.key: e for lid in lists for e in by_list.get(lid, [])}.values())))

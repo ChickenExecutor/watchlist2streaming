@@ -8,6 +8,7 @@ and runs refreshes in the background.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import hmac
 import json
@@ -57,6 +58,26 @@ SETTABLE = {
     "subscriptions", "subscriptions_asked", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size",
     "simplify_services", "show_ratings", "show_youtube", "country",
 }
+
+
+MIN_COMPRESS = 1024  # smaller bodies aren't worth it
+_assets: dict[str, tuple[int, str, bytes, bytes]] = {}  # name -> (mtime, etag, raw, gzipped)
+_assets_lock = threading.Lock()
+
+
+def _asset(name: str, load) -> tuple[str, bytes, bytes]:
+    """(etag, raw, gzipped) of a file that rarely changes, made once: the browser then gets 304s."""
+    key = name
+    mtime = (STATIC_DIR / name).stat().st_mtime_ns if name else 0
+    with _assets_lock:
+        cached = _assets.get(key)
+        if cached and cached[0] == mtime:
+            return cached[1:]
+    raw = load()
+    made = (mtime, '"' + hashlib.sha1(raw).hexdigest()[:24] + '"', raw, gzip.compress(raw, 9))
+    with _assets_lock:
+        _assets[key] = made
+    return made[1:]
 
 
 class Throttle:
@@ -364,10 +385,29 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         log.debug("%s - %s", self.address_string(), fmt % args)
 
-    def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None) -> None:
+    def _send(
+        self, status: int, body: bytes, content_type: str, headers: dict | None = None, *,
+        etag: str | None = None, gzipped: bytes | None = None,
+    ) -> None:
+        """Send a response, gzipped when the browser accepts it (``gzipped``: already made).
+
+        With an ``etag`` the browser may ask again cheaply: unchanged files answer 304.
+        """
+        encoding = None
+        if etag and self.headers.get("If-None-Match") == etag:
+            status, body = 304, b""
+        elif len(body) >= MIN_COMPRESS and "gzip" in self.headers.get("Accept-Encoding", ""):
+            body = gzipped if gzipped is not None else gzip.compress(body, 1)  # fast: the Pi has little CPU
+            encoding = "gzip"
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        if encoding:
+            self.send_header("Content-Encoding", encoding)
+        if len(body) >= MIN_COMPRESS or status == 304:
+            self.send_header("Vary", "Accept-Encoding")
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("Cache-Control", "no-cache")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -441,7 +481,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if method == "GET" and path in STATIC_FILES:
                 name, content_type = STATIC_FILES[path]
-                return self._send(200, (STATIC_DIR / name).read_bytes(), content_type)
+                etag, raw, packed = _asset(name, lambda: (STATIC_DIR / name).read_bytes())
+                return self._send(200, raw, content_type, etag=etag, gzipped=packed)
             if not path.startswith("/api/"):
                 return self._error(404, "Not found")
             return self._api(method, path[4:])
@@ -459,8 +500,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "GET" and path == "/config":
             return self._json(app.config(authenticated))
-        if method == "GET" and path == "/i18n":
-            return self._json(STRINGS)
+        if method == "GET" and path == "/i18n":  # 200 KB of texts that only change with an update
+            etag, raw, packed = _asset("", lambda: json.dumps(STRINGS, ensure_ascii=False).encode())
+            return self._send(200, raw, "application/json; charset=utf-8", etag=etag, gzipped=packed)
         if method == "POST" and path == "/login":
             if self._too_many("site"):
                 return None

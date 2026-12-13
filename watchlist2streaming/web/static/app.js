@@ -428,7 +428,17 @@ function hasYoutube(film) {
 }
 
 /** All films of the profile: without YouTube when it is switched off, with grouped services when "Simplify services" is on. */
+let allFilmsCache = null;  // [inputs, result]: render() asks for the films many times, 2000 films add up
+
 function allFilms() {
+  const inputs = [state.profile.films, showYoutube(), simplify(), state.profile.provider_groups];
+  if (allFilmsCache && allFilmsCache[0].every((v, i) => v === inputs[i])) return allFilmsCache[1];
+  const all = buildAllFilms();
+  allFilmsCache = [inputs, all];
+  return all;
+}
+
+function buildAllFilms() {
   let all = state.profile.films;
   if (!showYoutube()) {  // the films keep everything else; a film only on YouTube then has no offer
     all = all.map((film) => (hasYoutube(film)
@@ -567,11 +577,19 @@ function allProviders() {
 }
 
 /* ------------------------------------------------------------------ main view */
+function isSwiping() {
+  return state.tab === "swipe" && (state.night
+    ? !state.night.view.started || (!state.night.results && state.night.view.queue.length > 0)
+    : state.swipe && !state.swipe.done && state.swipe.answers.length < state.swipe.keys.length);
+}
+
 function render() {
   const p = state.profile;
   const subs = mySubs();
-  const shown = films();
-  const visible = filteredFilms();
+  // while swiping (or in a movie night lobby) the swipe tab gets the whole screen: no counts, no filtering
+  const swiping = isSwiping();
+  const shown = swiping ? [] : films();
+  const visible = swiping ? [] : filteredFilms();
 
   const header = h("header", {},
     h("h1", {}, "🎬 " + t("app_name")),
@@ -592,10 +610,6 @@ function render() {
     body.push(h("div", { class: "empty-state" }, t("get_started_lite"),
       h("p", {}, h("button", { class: "primary", onclick: openSettings }, "⚙️ " + t("settings")))));
   } else {
-    // while swiping (or in a movie night lobby) the swipe tab gets the whole screen
-    const swiping = state.tab === "swipe" && (state.night
-      ? !state.night.view.started || (!state.night.results && state.night.view.queue.length > 0)
-      : state.swipe && !state.swipe.done && state.swipe.answers.length < state.swipe.keys.length);
     if (!swiping) body.push(metrics, listChips(), searchBar(), state.showFilters ? filterPanel() : null);
     body.push(
       h("div", { class: "tabs" },
