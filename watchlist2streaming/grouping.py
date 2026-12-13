@@ -20,6 +20,13 @@ _RULES: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bapple tv(\+| plus)? channels?$", re.I), APPLE_TV_CHANNELS),
 ]
 _AD_TIER = re.compile(r"\s+(?:(?:basic|standard|premium)\s+)?with\s+ads$", re.I)
+# one service, several spellings (across data sources and rebrandings): the first dialog stores the right-hand names
+_RENAMES = {
+    "max": "HBO Max",
+    "disney+": "Disney Plus",
+    "prime video": "Amazon Prime Video",
+    "amazon prime": "Amazon Prime Video",
+}
 
 
 def group_provider(name: str) -> str:
@@ -28,8 +35,8 @@ def group_provider(name: str) -> str:
     for pattern, group in _RULES:
         if pattern.search(name):
             return group
-    base = _AD_TIER.sub("", name)
-    return base or name
+    base = _AD_TIER.sub("", name) or name
+    return _RENAMES.get(base.casefold(), base)
 
 
 def group_offers(offers: list[Offer]) -> list[Offer]:

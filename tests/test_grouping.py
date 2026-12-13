@@ -15,6 +15,19 @@ def test_group_provider():
         assert group_provider(name) == name
 
 
+def test_one_service_spelled_differently_counts_as_one():
+    # TMDB and JustWatch name services differently, and rebrandings change names: the first
+    # dialog stores "HBO Max" etc., which must also match what the data source says
+    assert group_provider("Max") == "HBO Max" and group_provider("max") == "HBO Max"
+    assert group_provider("HBO Max Basic with Ads") == "HBO Max"
+    assert group_provider("Disney+") == "Disney Plus" and group_provider("Prime Video") == "Amazon Prime Video"
+    assert subscribed("Max", {"HBO Max"}) and subscribed("Disney+", {"Disney Plus"})
+    assert subscribed("Netflix Standard with Ads", {"Netflix"})
+    # the stores (rent/buy) are not the subscription
+    assert not subscribed("Amazon Video", {"Amazon Prime Video"})
+    assert not subscribed("Apple TV", {"Disney Plus", "HBO Max"})
+
+
 def test_group_offers_keeps_cheapest_per_group_and_type():
     offers = [
         Offer("Paramount Plus Amazon Channel", "flatrate"),

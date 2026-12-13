@@ -274,5 +274,8 @@
 "country": "📍 Land",
 "country_help": "Streamingaanbod, prijzen en gratis films op YouTube gelden voor dit land.",
 "night_country": "Aanbod voor {country} (land van de gastheer).",
+"subs_ask_title": "Welke abonnementen heb je?",
+"subs_ask_help": "We markeren de films die je ermee kunt kijken. Meer diensten kies je altijd in de instellingen onder 'Mijn abonnementen'.",
+"subs_ask_skip": "Niet nu",
 "date_format": "%d-%m-%Y %H:%M"
 }

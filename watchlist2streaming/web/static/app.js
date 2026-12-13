@@ -305,6 +305,7 @@ async function openProfile(id) {
   stopNight();
   render();
   watchStatus(profile.status);
+  askSubscriptions();
   const lastNight = sessionStorage.getItem("w2s.night." + id);
   if (lastNight && (profile.nights || []).includes(lastNight)) nightOpen(lastNight).catch(() => {});
 }
@@ -1417,6 +1418,61 @@ function servicesView(subs) {
 }
 
 /* ------------------------------------------------------------------ settings dialog */
+/* ------------------------------------------------------------------ first-time question: subscriptions */
+// The services offered first (names as stored; the labels are what people call them).
+const FIRST_SERVICES = [
+  { name: "Netflix", label: "Netflix" },
+  { name: "Disney Plus", label: "Disney+" },
+  { name: "Amazon Prime Video", label: "Amazon Prime" },
+  { name: "HBO Max", label: "HBO Max" },
+];
+
+/** Asks once per profile (also for profiles from before this question existed) which of the big services it has. */
+function askSubscriptions() {
+  const p = state.profile;
+  const dialog = document.getElementById("dialog");
+  if (!p || p.settings.subscriptions_asked || dialog.open) return;
+  const covers = (name, stored) => stored.some((x) => x === name || groupOf(x) === name);
+  const boxes = FIRST_SERVICES.map((service) => ({
+    service,
+    had: covers(service.name, p.settings.subscriptions),
+    input: h("input", { type: "checkbox", checked: covers(service.name, p.settings.subscriptions) }),
+  }));
+  let answered = false;
+  const choose = () => {
+    answered = true;
+    dialog.close();
+  };
+  dialog.replaceChildren(h("div", { class: "dialog-body" },
+    h("h2", {}, "📺 " + t("subs_ask_title")),
+    h("p", { class: "note" }, t("subs_ask_help")),
+    h("div", { class: "checklist" }, boxes.map((b) => h("label", {}, b.input, b.service.label))),
+    h("div", { class: "row-buttons" },
+      h("button", { class: "primary", onclick: choose }, t("save")),
+      h("button", { onclick: () => dialog.close() }, t("subs_ask_skip")))));
+  // however it closes (save, "not now", Escape), it is not asked again
+  dialog.addEventListener("close", async () => {
+    dialog.replaceChildren();
+    const values = { subscriptions_asked: true };
+    if (answered) {
+      let stored = [...p.settings.subscriptions];
+      for (const b of boxes) {
+        if (b.input.checked === b.had) continue; // untouched: keep what is stored, however it is spelled
+        stored = stored.filter((x) => x !== b.service.name && groupOf(x) !== b.service.name);
+        if (b.input.checked) stored.push(b.service.name);
+      }
+      values.subscriptions = stored;
+    }
+    try {
+      await saveSettings(values);
+    } catch (e) {
+      toast(e.message);
+    }
+    if (state.profile === p) render();
+  }, { once: true });
+  dialog.showModal();
+}
+
 function openSettings() {
   const dialog = document.getElementById("dialog");
   const draw = () => dialog.replaceChildren(settingsContent(draw, () => dialog.close()));
@@ -1761,11 +1817,15 @@ function settingsContent(redraw, close) {
 
   // subscriptions
   const subs = mySubs();
-  const providers = [...new Set([...allProviders(), ...subs])].sort((a, b) => a.localeCompare(b));
+  const fromResults = allProviders();
+  const seen = new Set(fromResults.map(groupOf));
+  // stored names not in the results, unless the results spell the same service differently ("Max" / "HBO Max")
+  const providers = [...new Set([...fromResults, ...[...subs].filter((x) => !seen.has(groupOf(x)))])]
+    .sort((a, b) => a.localeCompare(b));
   const toggleSubscription = (name, checked) => {
     const stored = new Set(s.subscriptions);
     if (checked) stored.add(name);
-    else for (const x of [...stored]) if (x === name || (simplify() && groupOf(x) === name)) stored.delete(x);
+    else for (const x of [...stored]) if (x === name || groupOf(x) === groupOf(name)) stored.delete(x);
     save({ subscriptions: [...stored] });
   };
   const extra = h("input", { type: "text", placeholder: t("add_service_placeholder") });
@@ -1774,7 +1834,7 @@ function settingsContent(redraw, close) {
     h("p", { class: "note" }, t("subscriptions_help_lite")),
     h("div", { class: "checklist" }, providers.map((name) =>
       h("label", {}, h("input", {
-        type: "checkbox", checked: subs.has(name),
+        type: "checkbox", checked: isSubscribed(name, subs),
         onchange: (e) => toggleSubscription(name, e.target.checked),
       }), name))),
     h("form", {

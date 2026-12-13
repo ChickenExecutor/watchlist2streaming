@@ -53,7 +53,7 @@ MAX_EXPORT_ZIP = 40 * 1024 * 1024  # Letterboxd's data export (diary, reviews, l
 COOKIE = "w2s_auth"
 PROFILE_COOKIE_DAYS = 90
 SETTABLE = {
-    "subscriptions", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size",
+    "subscriptions", "subscriptions_asked", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size",
     "simplify_services", "show_ratings", "country",
 }
 
@@ -342,7 +342,7 @@ class App:
                 value = str(value).strip().lstrip("@")
                 if value and not re.match(r"^[A-Za-z0-9_]{1,40}$", value):
                     raise ProfileError("That doesn't look like a Letterboxd username.")
-            elif key in ("letterboxd_tos_ack", "simplify_services", "show_ratings"):
+            elif key in ("letterboxd_tos_ack", "simplify_services", "show_ratings", "subscriptions_asked"):
                 value = bool(value)
             elif key == "page_size":
                 value = int(value) if int(value) in (12, 24, 48, 96, 0) else 24

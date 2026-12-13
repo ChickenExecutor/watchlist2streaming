@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 
@@ -126,6 +127,25 @@ def test_settings_validation(web):
     assert session.put(url, json={"backend": "evil"}).status_code == 400
     assert session.put(url, json={"letterboxd_user": "../admin"}).status_code == 400
     assert session.put(url, json={"page_size": 7}).json()["page_size"] == 24
+
+
+def test_subscription_question_is_asked_until_it_was_answered(web, tmp_path):
+    session, base = web
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+    url = base + "/api/profiles/anna"
+    assert session.get(url).json()["settings"]["subscriptions_asked"] is False  # new profiles are asked
+    # a profile from before the question existed has no such setting stored: asked too
+    session.put(url + "/settings", json={"language": "en"})  # writes the file
+    path = tmp_path / "profiles" / "anna" / "settings.json"
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored.pop("subscriptions_asked", None)
+    stored["subscriptions"] = ["Netflix", "MUBI"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    settings = session.get(url).json()["settings"]
+    assert settings["subscriptions_asked"] is False and settings["subscriptions"] == ["Netflix", "MUBI"]
+    saved = session.put(url + "/settings", json={"subscriptions_asked": 1}).json()
+    assert saved["subscriptions_asked"] is True and saved["subscriptions"] == ["Netflix", "MUBI"]
+    assert session.get(url).json()["settings"]["subscriptions_asked"] is True
 
 
 def test_sync_needs_tos_ack_and_runs_in_background(web, monkeypatch):

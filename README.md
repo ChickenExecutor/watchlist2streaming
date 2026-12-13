@@ -25,6 +25,9 @@ Sync your **Letterboxd watchlist** (or upload its CSV export) and see, for every
   *Amazon Channels*, all Apple TV Channels become *Apple TV Channels*, and ad or basic tiers count as
   the main service.
 - **My subscriptions** are saved locally, and films included in them are marked green.
+  The Pi version asks once per profile (also for profiles from before the question existed) which of
+  Netflix, Disney+, Amazon Prime and HBO Max it has; more services can be ticked in Settings. "Max"
+  and "HBO Max" (and other spellings of the same service) count as one.
 - **Letterboxd ratings** (optional): each film's average rating (★ 3.9) on the cards, in the table
   and as a sort order. Read from each film's Letterboxd page and cached for a week; only after you
   confirm the Letterboxd Terms of Use notice.

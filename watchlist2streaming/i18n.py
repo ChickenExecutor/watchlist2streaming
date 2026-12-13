@@ -347,6 +347,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "country": "📍 Location",
         "country_help": "Streaming offers, prices and free films on YouTube are for this country.",
         "night_country": "Offers for {country} (the host's location).",
+        "subs_ask_title": "Which subscriptions do you have?",
+        "subs_ask_help": "We mark the films you can watch with them. More services can be chosen any time in Settings under \"My subscriptions\".",
+        "subs_ask_skip": "Not now",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -670,6 +673,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "country": "📍 Standort",
         "country_help": "Streaming-Angebote, Preise und kostenlose Filme auf YouTube gelten für dieses Land.",
         "night_country": "Angebote für {country} (Standort des Gastgebers).",
+        "subs_ask_title": "Welche Abos hast du?",
+        "subs_ask_help": "Wir markieren die Filme, die du damit sehen kannst. Weitere Dienste kannst du jederzeit in den Einstellungen unter „Meine Abos“ auswählen.",
+        "subs_ask_skip": "Später",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

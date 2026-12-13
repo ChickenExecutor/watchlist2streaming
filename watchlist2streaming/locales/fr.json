@@ -274,5 +274,8 @@
 "country": "📍 Pays",
 "country_help": "Les offres de streaming, les prix et les films gratuits sur YouTube concernent ce pays.",
 "night_country": "Offres pour {country} (pays de l'hôte).",
+"subs_ask_title": "Quels abonnements avez-vous ?",
+"subs_ask_help": "Nous marquons les films que vous pouvez regarder avec. D'autres services peuvent être choisis à tout moment dans les réglages, sous « Mes abonnements ».",
+"subs_ask_skip": "Plus tard",
 "date_format": "%d/%m/%Y %H:%M"
 }
