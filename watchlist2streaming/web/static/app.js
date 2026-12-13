@@ -771,7 +771,7 @@ function card(film, offers, subs) {
   else if (!a.found) body.push(h("div", { class: "caption" }, t("not_found")));
   else if (!a.offers.length) body.push(h("div", { class: "caption" }, t("not_available", { country: countryName(myCountry()) })));
 
-  body.push(...offerChips(offers, subs));
+  body.push(...offerChips(offers, subs, film));
   const hidden = (a?.offers?.length || 0) - offers.length;
   if (hidden > 0) body.push(h("div", { class: "caption" }, t("hidden_offers", { count: hidden })));
   const links = [];
@@ -789,20 +789,51 @@ function ratingBadge(film) {
   return h("span", { class: "rating", title: t("rating_title") }, " ★ " + film.rating.toFixed(1));
 }
 
-function offerChips(offers, subs) {
+function offerChips(offers, subs, film) {
   const out = [];
   for (const type of OFFER_TYPES) {
     const group = offers.filter((o) => o.type === type);
     if (!group.length) continue;
     out.push(h("div", { class: "type" }, t("offer_" + type)),
-      h("div", { class: "offers" }, group.map((o) => offerChip(o, type === "flatrate" && isSubscribed(o.provider, subs)))));
+      h("div", { class: "offers" }, group.map((o) => offerChip(o, type === "flatrate" && isSubscribed(o.provider, subs), film))));
   }
   return out;
 }
 
 const YOUTUBE = "YouTube";
 
-function offerChip(offer, mine) {
+const AMAZON_SITES = { DE: "de", AT: "de", GB: "co.uk", FR: "fr", ES: "es", IT: "it", NL: "nl", JP: "co.jp",
+  CA: "ca", AU: "com.au", IN: "in", BR: "com.br", MX: "com.mx" };
+// Where a service's own search page lives; {q} is the film title.
+const PROVIDER_SEARCH = [
+  [/netflix/i, "https://www.netflix.com/search?q={q}"],
+  [/disney/i, "https://www.disneyplus.com/search/{q}"],
+  [/^(hbo )?max$|hbo max/i, "https://play.max.com/search?q={q}"],
+  [/amazon|prime video/i, () => `https://www.amazon.${AMAZON_SITES[myCountry()] || "com"}/s?k={q}&i=instant-video`],
+  [/apple tv/i, "https://tv.apple.com/search?term={q}"],
+  [/paramount/i, "https://www.paramountplus.com/search/?q={q}"],
+  [/mubi/i, "https://mubi.com/search/films?query={q}"],
+  [/youtube/i, "https://www.youtube.com/results?search_query={q}"],
+  [/google play/i, "https://play.google.com/store/search?q={q}&c=movies"],
+  [/rakuten/i, "https://rakuten.tv/search?q={q}"],
+  [/crunchyroll/i, "https://www.crunchyroll.com/search?q={q}"],
+];
+
+/** The link of an offer: the service's own site when we only have a JustWatch/TMDB page. */
+function offerUrl(offer, film) {
+  const own = offer.url && safeUrl(offer.url);
+  if (own && !/(^|\.)(justwatch|themoviedb)\.[a-z]+$/i.test(new URL(offer.url).hostname)) return offer.url;
+  const title = film && (film.name || displayTitle(film));
+  if (!title) return offer.url;
+  for (const [re, target] of PROVIDER_SEARCH) {
+    if (!re.test(offer.provider || "")) continue;
+    const base = typeof target === "function" ? target() : target;
+    return base.replace("{q}", encodeURIComponent(title + (film.year && !/netflix|disney/i.test(offer.provider) ? " " + film.year : "")));
+  }
+  return offer.url;
+}
+
+function offerChip(offer, mine, film) {
   const youtube = offer.provider === YOUTUBE;
   const label = offer.provider + (offer.price !== null && offer.price !== undefined ? " · " + priceLabel(offer) : "") +
     (youtube ? " ⚠️" : "");
@@ -810,8 +841,9 @@ function offerChip(offer, mine) {
     (offer.quality ? ` (${offer.quality})` : "") + (youtube ? "\n" + t("yt_disclaimer") : "");
   const children = [offer.logo ? h("img", { src: offer.logo, alt: "", loading: "lazy" }) : null, h("span", {}, label)];
   const cls = "offer" + (mine ? " mine" : "");
-  const chip = offer.url && safeUrl(offer.url)
-    ? h("a", { class: cls, href: offer.url, target: "_blank", rel: "noopener noreferrer", title: tooltip }, children)
+  const url = offerUrl(offer, film);
+  const chip = url && safeUrl(url)
+    ? h("a", { class: cls, href: url, target: "_blank", rel: "noopener noreferrer", title: tooltip }, children)
     : h("span", { class: cls, title: tooltip }, children);
   const videoId = youtube && state.profile ? youtubeVideoId(offer.url) : null;
   if (!videoId) return chip;
@@ -1041,7 +1073,7 @@ function swipeView(visible, subs) {
           ? h("img", { src: f.availability.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
           : h("div", { class: "thumb" }, "🎬"),
         h("div", {}, h("h3", {}, displayTitle(f), " ", h("small", {}, `(${f.year || "?"})`), ratingBadge(f)),
-          ...offerChips(offersFor(f), subs)))),
+          ...offerChips(offersFor(f), subs, f)))),
       chosen.length ? h("details", {}, h("summary", {}, t("swipe_copy")), area) : null,
       h("div", { class: "row-buttons" },
         h("button", { onclick: swipeUndo }, t("swipe_undo")),
@@ -1078,7 +1110,7 @@ function swipeCard(film, subs, offers, onAnswer, extra = null) {
       h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film)),
       mine.length ? h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })) : null,
       extra,
-      ...offerChips(offers, subs)));
+      ...offerChips(offers, subs, film)));
   cardEl.onAnswer = onAnswer;
   enableDrag(cardEl);
   return cardEl;
@@ -1398,7 +1430,7 @@ function resultRow(film, subs, extra) {
       ? h("img", { src: film.availability.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
       : h("div", { class: "thumb" }, "🎬"),
     h("div", {}, h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film)),
-      extra, ...offerChips(film.availability?.offers || [], subs)));
+      extra, ...offerChips(film.availability?.offers || [], subs, film)));
 }
 
 function nightResults(subs) {
