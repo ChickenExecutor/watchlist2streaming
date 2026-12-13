@@ -1817,15 +1817,11 @@ function settingsContent(redraw, close) {
 
   // subscriptions
   const subs = mySubs();
-  const fromResults = allProviders();
-  const seen = new Set(fromResults.map(groupOf));
-  // stored names not in the results, unless the results spell the same service differently ("Max" / "HBO Max")
-  const providers = [...new Set([...fromResults, ...[...subs].filter((x) => !seen.has(groupOf(x)))])]
-    .sort((a, b) => a.localeCompare(b));
+  const providers = [...new Set([...allProviders(), ...subs])].sort((a, b) => a.localeCompare(b));
   const toggleSubscription = (name, checked) => {
     const stored = new Set(s.subscriptions);
     if (checked) stored.add(name);
-    else for (const x of [...stored]) if (x === name || groupOf(x) === groupOf(name)) stored.delete(x);
+    else for (const x of [...stored]) if (x === name || (simplify() && groupOf(x) === name)) stored.delete(x);
     save({ subscriptions: [...stored] });
   };
   const extra = h("input", { type: "text", placeholder: t("add_service_placeholder") });
@@ -1834,7 +1830,7 @@ function settingsContent(redraw, close) {
     h("p", { class: "note" }, t("subscriptions_help_lite")),
     h("div", { class: "checklist" }, providers.map((name) =>
       h("label", {}, h("input", {
-        type: "checkbox", checked: isSubscribed(name, subs),
+        type: "checkbox", checked: subs.has(name),
         onchange: (e) => toggleSubscription(name, e.target.checked),
       }), name))),
     h("form", {

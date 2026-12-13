@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 
 # Offer types, in the order they are shown in the GUI.
@@ -83,10 +83,28 @@ class Availability:
         return cls(found=False, error=message)
 
 
+# One service, several spellings (across data sources and rebrandings). Only renames: unlike
+# grouping.group_provider this never merges channels or ad tiers.
+_RENAMES = {
+    "max": "HBO Max",
+    "disney+": "Disney Plus",
+    "prime video": "Amazon Prime Video",
+    "amazon prime": "Amazon Prime Video",
+}
+
+
+def canonical_provider(name: str) -> str:
+    """The one spelling of a service's name that is stored and compared ("Max" -> "HBO Max")."""
+    name = name.strip()
+    return _RENAMES.get(name.casefold(), name)
+
+
 def dedupe_offers(offers: list[Offer]) -> list[Offer]:
     """Keep one offer per (provider, type): the cheapest one if prices are known."""
     best: dict[tuple[str, str], Offer] = {}
     for offer in offers:
+        if canonical_provider(offer.provider) != offer.provider:
+            offer = replace(offer, provider=canonical_provider(offer.provider))
         key = (offer.provider, offer.type)
         current = best.get(key)
         if current is None:

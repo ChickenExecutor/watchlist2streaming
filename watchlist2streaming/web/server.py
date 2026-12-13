@@ -35,6 +35,7 @@ from ..youtube import YouTubeError, YouTubeSource, channels_from_env
 from .jobs import JobRunner, needs_refresh, wants_ratings
 from .nights import NightError, NightStore
 from ..grouping import group_provider
+from ..models import canonical_provider
 from .store import SAVED_KINDS, Profile, ProfileError, ProfileStore
 
 log = logging.getLogger("watchlist2streaming.web")
@@ -331,7 +332,8 @@ class App:
             if key not in SETTABLE:
                 continue
             if key == "subscriptions":
-                value = sorted({str(v)[:80] for v in value if str(v).strip()}, key=lambda v: (v.casefold(), v))[:100]
+                value = sorted({canonical_provider(str(v)[:80]) for v in value if str(v).strip()},
+                               key=lambda v: (v.casefold(), v))[:100]
             elif key == "backend" and value not in backends.BACKEND_IDS:
                 raise ProfileError("Unknown data source")
             elif key == "language" and value not in LANGUAGES:

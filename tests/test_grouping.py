@@ -1,6 +1,6 @@
 from watchlist2streaming.filters import Filters, Row, apply_filters, included_in_subscription
 from watchlist2streaming.grouping import group_availability, group_offers, group_provider, subscribed
-from watchlist2streaming.models import Availability, Offer, WatchlistEntry
+from watchlist2streaming.models import Availability, Offer, WatchlistEntry, canonical_provider, dedupe_offers
 
 
 def test_group_provider():
@@ -21,7 +21,15 @@ def test_one_service_spelled_differently_counts_as_one():
     assert group_provider("Max") == "HBO Max" and group_provider("max") == "HBO Max"
     assert group_provider("HBO Max Basic with Ads") == "HBO Max"
     assert group_provider("Disney+") == "Disney Plus" and group_provider("Prime Video") == "Amazon Prime Video"
+    assert canonical_provider("Max") == "HBO Max" and canonical_provider(" HBO Max ") == "HBO Max"
+    # renames only: channels and ad tiers are not merged by it
+    assert canonical_provider("Paramount Plus Amazon Channel") == "Paramount Plus Amazon Channel"
+    assert canonical_provider("Netflix Standard with Ads") == "Netflix Standard with Ads"
     assert subscribed("Max", {"HBO Max"}) and subscribed("Disney+", {"Disney Plus"})
+    assert subscribed("HBO Max", {"HBO Max"}) and subscribed("Max", {"HBO Max Basic with Ads"}) is False
+    # offers come back with the one spelling, and two spellings of a service are one offer
+    offers = dedupe_offers([Offer("Max", "flatrate"), Offer("HBO Max", "flatrate"), Offer("Disney+", "flatrate")])
+    assert [(o.provider, o.type) for o in offers] == [("Disney Plus", "flatrate"), ("HBO Max", "flatrate")]
     assert subscribed("Netflix Standard with Ads", {"Netflix"})
     # the stores (rent/buy) are not the subscription
     assert not subscribed("Amazon Video", {"Amazon Prime Video"})
@@ -60,3 +68,10 @@ def test_filters_with_grouped_rows():
     assert included_in_subscription(grouped, {"Amazon Channels"}) == ["Amazon Channels"]
     # a single-channel subscription made with grouping off still counts once grouped
     assert included_in_subscription(row, {"Amazon Channels"}) == ["Paramount Plus Amazon Channel"]
+
+
+def test_without_grouping_each_amazon_channel_stays_its_own_subscription():
+    # "same service, other spelling" (canonical_provider) is not "same store" (group_provider)
+    assert group_provider("MGM Plus Amazon Channel") == group_provider("Paramount Plus Amazon Channel")
+    assert canonical_provider("MGM Plus Amazon Channel") != canonical_provider("Paramount Plus Amazon Channel")
+    assert not subscribed("Paramount Plus Amazon Channel", {"MGM Plus Amazon Channel"})

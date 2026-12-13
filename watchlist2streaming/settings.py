@@ -6,6 +6,8 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .models import canonical_provider
+
 
 @dataclass
 class Settings:
@@ -28,7 +30,10 @@ class Settings:
         except (OSError, json.JSONDecodeError):
             return cls()
         known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
-        return cls(**known)
+        settings = cls(**known)
+        # older files may spell a service the old way ("Max"): one spelling is stored
+        settings.subscriptions = list(dict.fromkeys(canonical_provider(str(s)) for s in settings.subscriptions))
+        return settings
 
     def save(self, path: str | Path) -> None:
         path = Path(path)

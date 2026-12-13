@@ -145,6 +145,13 @@ def test_subscription_question_is_asked_until_it_was_answered(web, tmp_path):
     assert settings["subscriptions_asked"] is False and settings["subscriptions"] == ["Netflix", "MUBI"]
     saved = session.put(url + "/settings", json={"subscriptions_asked": 1}).json()
     assert saved["subscriptions_asked"] is True and saved["subscriptions"] == ["Netflix", "MUBI"]
+    # a service stored the old way ("Max") is read, and saved, as "HBO Max"
+    stored.update(subscriptions=["Max", "MUBI"], subscriptions_asked=True)
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    assert session.get(url).json()["settings"]["subscriptions"] == ["HBO Max", "MUBI"]
+    assert session.put(url + "/settings", json={"subscriptions": ["Disney+", "Max", "Disney Plus"]}).json()[
+        "subscriptions"] == ["Disney Plus", "HBO Max"]
+    session.put(url + "/settings", json={"subscriptions": ["Netflix", "MUBI"]})
     assert session.get(url).json()["settings"]["subscriptions_asked"] is True
 
 
