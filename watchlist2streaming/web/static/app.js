@@ -281,7 +281,7 @@ async function switchProfile() {
 }
 
 function defaultFilters() {
-  return { query: "", types: [...OFFER_TYPES], providers: [], subsOnly: false, show: "matching", sort: "added_desc" };
+  return { query: "", types: [...OFFER_TYPES], providers: [], audio: "", subsOnly: false, show: "matching", sort: "added_desc" };
 }
 
 async function openProfile(id) {
@@ -537,6 +537,7 @@ function offerPasses(offer, f, subs) {
   if (!f.types.includes(offer.type)) return false;
   if (f.providers.length && !f.providers.includes(offer.provider)) return false;
   if (f.subsOnly && !isSubscribed(offer.provider, subs)) return false;
+  if (f.audio && !(offer.audio || []).includes(f.audio)) return false;  // unknown audio does not count
   return true;
 }
 
@@ -677,9 +678,16 @@ function rerenderKeepingFocus(input) {
   }
 }
 
+/** Audio languages some offer of the profile's films has (none: the data source gives no languages). */
+function allAudioLanguages() {
+  const codes = new Set();
+  for (const film of films()) for (const o of film.availability?.offers || []) for (const c of o.audio || []) codes.add(c);
+  return [...codes].sort((a, b) => languageNames([a])[0].localeCompare(languageNames([b])[0], state.lang));
+}
+
 function activeFilterCount() {
   const f = state.filters;
-  return (f.types.length !== OFFER_TYPES.length) + (f.providers.length > 0) + f.subsOnly + (f.show !== "matching");
+  return (f.types.length !== OFFER_TYPES.length) + (f.providers.length > 0) + f.subsOnly + !!f.audio + (f.show !== "matching");
 }
 
 function update(change) {
@@ -687,6 +695,15 @@ function update(change) {
   state.page = 1;
   saveFilters();
   render();
+}
+
+function audioFilter(f) {
+  const codes = allAudioLanguages();
+  if (!codes.length) return null;
+  if (f.audio && !codes.includes(f.audio)) codes.push(f.audio);
+  return h("label", {}, h("span", { class: "title" }, "🔊 " + t("lang_audio")),
+    select(["", ...codes], f.audio || "", (c) => (c ? languageNames([c])[0] : t("any_language")),
+      (v) => update((x) => { x.audio = v; })));
 }
 
 function filterPanel() {
@@ -711,6 +728,7 @@ function filterPanel() {
           class: "chip-toggle" + (f.providers.includes(name) ? " on" : ""),
           onclick: () => update((x) => { x.providers = toggleIn(x.providers, name); }),
         }, name))), simplifySwitch),
+    audioFilter(f),
     h("label", { class: "switch" },
       h("input", {
         type: "checkbox", checked: f.subsOnly, disabled: !subs.length,
@@ -966,6 +984,7 @@ function filterSummary(f) {
   const parts = [];
   if (f.types && f.types.length < OFFER_TYPES.length) parts.push(f.types.map((x) => t("offer_" + x)).join(", "));
   if (f.subsOnly) parts.push(t("only_my_subscriptions"));
+  if (f.audio) parts.push("🔊 " + languageNames([f.audio])[0]);
   if (f.providers?.length) parts.push(f.providers.join(", "));
   if (f.query) parts.push(`"${f.query}"`);
   return parts.join(" · ");

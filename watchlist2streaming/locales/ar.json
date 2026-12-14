@@ -284,5 +284,6 @@
 "offer_jw_only": "JustWatch فقط يعرض هذا العرض ولا يعرضه TMDB.",
 "lang_audio": "الصوت",
 "lang_subs": "الترجمة",
+"any_language": "أي لغة",
 "date_format": "%Y-%m-%d %H:%M"
 }

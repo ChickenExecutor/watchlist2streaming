@@ -284,5 +284,6 @@
 "offer_jw_only": "Только JustWatch показывает это предложение, TMDB – нет.",
 "lang_audio": "Звук",
 "lang_subs": "Субтитры",
+"any_language": "Любой язык",
 "date_format": "%d.%m.%Y %H:%M"
 }

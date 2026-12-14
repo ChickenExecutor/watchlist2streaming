@@ -926,7 +926,7 @@ def main(argv: list[str] | None = None) -> None:
     jobs.start()
     for profile in store.all():  # pick up films added while the server was off
         if needs_refresh(profile, jobs.ratings, bool(tmdb_key)):
-            jobs.enqueue(profile.id)
+            jobs.enqueue(profile.id, background=True)
 
     server = make_server(app, args.host, args.port)
     log.info("Data: %s, password %s", data_dir.resolve(), "on" if password else "off")

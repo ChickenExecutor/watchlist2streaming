@@ -7,6 +7,7 @@ night; people can also start a refresh from the web page.
 
 from __future__ import annotations
 
+import itertools
 import logging
 import queue
 import threading
@@ -55,7 +56,9 @@ class JobRunner:
         self.refresh_hour = refresh_hour
         self.ratings = ratings  # None: no Letterboxd ratings
         self.youtube = youtube  # YouTubeSource, or None: no free films from YouTube
-        self._queue: queue.Queue[tuple[str, bool, bool]] = queue.Queue()
+        self._queue: queue.PriorityQueue = queue.PriorityQueue()  # (priority, order, profile, sync, force)
+        self._order = itertools.count()
+        self._queued_priority: dict[str, int] = {}
         self._status: dict[str, dict] = {}
         self._lock = threading.Lock()
         self._last_nightly: str | None = None
@@ -77,16 +80,26 @@ class JobRunner:
             self._status.pop(profile_id, None)
 
     # ------------------------------------------------------------- queueing
-    def enqueue(self, profile_id: str, *, sync: bool = False, force: bool = False) -> dict:
+    def enqueue(self, profile_id: str, *, sync: bool = False, force: bool = False, background: bool = False) -> dict:
+        """Queue a refresh. A person's request (not `background`) goes before the automatic ones."""
+        priority = 1 if background else 0
         with self._lock:
             state = (self._status.get(profile_id) or {}).get("state")
+            promote = state == "queued" and priority < self._queued_priority.get(profile_id, 1)
+            if promote:
+                self._queued_priority[profile_id] = priority  # waiting behind others: move up
+                self._queue.put((priority, next(self._order), profile_id, sync, force))
+        if promote:
+            return self.status(profile_id)
         if state == "running":  # e.g. a list added during a refresh: it needs another one
             with self._lock:
                 old_sync, old_force = self._again.get(profile_id, (False, False))
                 self._again[profile_id] = (old_sync or sync, old_force or force)
         elif state != "queued":
             self._set(profile_id, state="queued", done=0, total=0, error=None, warning=None, ratings_error=None)
-            self._queue.put((profile_id, sync, force))
+            with self._lock:
+                self._queued_priority[profile_id] = priority
+            self._queue.put((priority, next(self._order), profile_id, sync, force))
         return self.status(profile_id)
 
     def start(self) -> None:
@@ -117,7 +130,7 @@ class JobRunner:
             return False
         self._youtube_version = youtube.version
         for profile in self.store.all():
-            self.enqueue(profile.id)  # cached lookups: quick
+            self.enqueue(profile.id, background=True)  # cached lookups: quick
         return True
 
     def idle(self) -> bool:
@@ -142,7 +155,7 @@ class JobRunner:
                  len(candidates), waiting, youtube.searches_left())
         found = youtube.search(candidates.values())
         for profile_id in {pid for (country, key), pids in owners.items() if key in found for pid in pids}:
-            self.enqueue(profile_id)  # cached lookups: quick
+            self.enqueue(profile_id, background=True)  # cached lookups: quick
         return len(found)
 
     def _youtube_candidates(self, only: tuple[str, str] | None = None):
@@ -190,7 +203,7 @@ class JobRunner:
         if not found and youtube.wants_search(key, country):  # the search itself failed (see the log)
             raise ValueError("The YouTube search failed, try again later.")
         for profile_id in owners.get((country, key), ()) if found else ():
-            self.enqueue(profile_id)  # cached lookups: quick
+            self.enqueue(profile_id, background=True)  # cached lookups: quick
         return bool(found)
 
     def _films_nobody_can_watch(self):
@@ -243,11 +256,15 @@ class JobRunner:
             return
         if refresh:
             for profile in self.store.all():
-                self.enqueue(profile.id)  # cached lookups: quick
+                self.enqueue(profile.id, background=True)  # cached lookups: quick
 
     def _worker(self) -> None:
         while True:
-            profile_id, sync, force = self._queue.get()
+            _, _, profile_id, sync, force = self._queue.get()
+            with self._lock:
+                self._queued_priority.pop(profile_id, None)
+                if (self._status.get(profile_id) or {}).get("state") != "queued":
+                    continue  # already done by an earlier (higher priority) entry
             try:
                 self.run(profile_id, sync=sync, force=force)
             except Exception as exc:  # keep the worker alive whatever happens
@@ -265,7 +282,7 @@ class JobRunner:
             if now.hour == self.refresh_hour and self._last_nightly != today:
                 self._last_nightly = today
                 for profile in self.store.all():
-                    self.enqueue(profile.id, sync=True)
+                    self.enqueue(profile.id, sync=True, background=True)
             time.sleep(60)
 
     # ------------------------------------------------------------- the job

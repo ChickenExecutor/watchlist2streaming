@@ -284,5 +284,6 @@
 "offer_jw_only": "Só o JustWatch lista esta oferta, o TMDB não.",
 "lang_audio": "Áudio",
 "lang_subs": "Legendas",
+"any_language": "Qualquer idioma",
 "date_format": "%d/%m/%Y %H:%M"
 }

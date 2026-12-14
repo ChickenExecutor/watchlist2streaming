@@ -1169,3 +1169,21 @@ def test_justwatch_audio_and_subtitle_languages_with_fallback():
         assert len(sent) == 1 and "audioLanguages" not in sent[0]
     finally:
         jw.request_with_retry = original
+
+
+def test_a_persons_refresh_goes_before_automatic_ones(tmp_path):
+    store = ProfileStore(tmp_path)
+    for name in ("Anna", "Ben", "Cleo"):
+        store.create(name, "pw1234")
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "c.json"), lambda *a, **k: FakeBackend(), refresh_hour=None)
+    order = []
+    jobs.run = lambda pid, **kw: (order.append(pid), jobs._set(pid, state="idle"))  # no worker thread yet
+    for pid in ("anna", "ben"):
+        jobs.enqueue(pid, background=True)
+    jobs.enqueue("cleo")
+    jobs.enqueue("ben")  # a person asks for Ben too: he moves up
+    jobs.start()
+    deadline = time.time() + 5
+    while len(order) < 3 and time.time() < deadline:
+        time.sleep(0.05)
+    assert order[:2] == ["cleo", "ben"] and sorted(order) == ["anna", "ben", "cleo"]

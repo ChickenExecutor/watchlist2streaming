@@ -357,6 +357,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "offer_jw_only": "Only JustWatch lists this offer, TMDB does not.",
         "lang_audio": "Audio",
         "lang_subs": "Subtitles",
+        "any_language": "Any language",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -690,6 +691,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "offer_jw_only": "Nur JustWatch führt dieses Angebot, TMDB nicht.",
         "lang_audio": "Ton",
         "lang_subs": "Untertitel",
+        "any_language": "Jede Sprache",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

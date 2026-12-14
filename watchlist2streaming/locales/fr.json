@@ -284,5 +284,6 @@
 "offer_jw_only": "Seul JustWatch indique cette offre, pas TMDB.",
 "lang_audio": "Audio",
 "lang_subs": "Sous-titres",
+"any_language": "Toutes les langues",
 "date_format": "%d/%m/%Y %H:%M"
 }
