@@ -282,5 +282,7 @@
 "saved_rename": "Geef de lijst een naam (leeg = standaardnaam)",
 "offer_tmdb_only": "Alleen TMDB toont dit aanbod, JustWatch niet – het kan verouderd zijn.",
 "offer_jw_only": "Alleen JustWatch toont dit aanbod, TMDB niet.",
+"lang_audio": "Audio",
+"lang_subs": "Ondertitels",
 "date_format": "%d-%m-%Y %H:%M"
 }

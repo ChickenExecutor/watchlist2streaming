@@ -355,6 +355,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "saved_rename": "Name this list (empty = default name)",
         "offer_tmdb_only": "Only TMDB lists this offer, JustWatch does not – it may be out of date.",
         "offer_jw_only": "Only JustWatch lists this offer, TMDB does not.",
+        "lang_audio": "Audio",
+        "lang_subs": "Subtitles",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -686,6 +688,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "saved_rename": "Liste benennen (leer = Standardname)",
         "offer_tmdb_only": "Nur TMDB führt dieses Angebot, JustWatch nicht – es könnte veraltet sein.",
         "offer_jw_only": "Nur JustWatch führt dieses Angebot, TMDB nicht.",
+        "lang_audio": "Ton",
+        "lang_subs": "Untertitel",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

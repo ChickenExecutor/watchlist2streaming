@@ -42,6 +42,8 @@ class Offer:
     url: str | None = None
     logo: str | None = None
     quality: str | None = None
+    audio: list[str] | None = None  # audio languages (ISO codes), if the data source knows
+    subtitles: list[str] | None = None
     check: str | None = None  # "tmdb_only" / "jw_only": the two data sources disagree
 
     def price_label(self) -> str:

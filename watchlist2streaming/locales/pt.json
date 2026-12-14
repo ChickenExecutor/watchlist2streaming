@@ -282,5 +282,7 @@
 "saved_rename": "Nome da lista (vazio = nome predefinido)",
 "offer_tmdb_only": "Só o TMDB lista esta oferta, o JustWatch não – pode estar desatualizada.",
 "offer_jw_only": "Só o JustWatch lista esta oferta, o TMDB não.",
+"lang_audio": "Áudio",
+"lang_subs": "Legendas",
 "date_format": "%d/%m/%Y %H:%M"
 }

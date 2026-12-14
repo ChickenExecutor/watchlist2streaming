@@ -771,6 +771,7 @@ function card(film, offers, subs) {
   else if (!a.found) body.push(h("div", { class: "caption" }, t("not_found")));
   else if (!a.offers.length) body.push(h("div", { class: "caption" }, t("not_available", { country: countryName(myCountry()) })));
 
+  body.push(languageLine(offers));
   body.push(...offerChips(offers, subs, film));
   const hidden = (a?.offers?.length || 0) - offers.length;
   if (hidden > 0) body.push(h("div", { class: "caption" }, t("hidden_offers", { count: hidden })));
@@ -821,13 +822,32 @@ function offerUrl(offer, film) {
   return `/api/profiles/${encodeURIComponent(state.profile.id)}/go?${q}`;
 }
 
+function languageNames(codes) {
+  let names = null;
+  try { names = new Intl.DisplayNames([state.lang], { type: "language" }); } catch (e) { /* codes then */ }
+  return [...new Set(codes || [])].map((c) => { try { return names?.of(c) || c; } catch (e) { return c; } });
+}
+
+/** "🔊 German, English · 💬 German": the languages of a film's offers (every service together). */
+function languageLine(offers) {
+  const pick = (key) => languageNames((offers || []).flatMap((o) => o[key] || []));
+  const audio = pick("audio"), subs = pick("subtitles");
+  if (!audio.length && !subs.length) return null;
+  const parts = [];
+  if (audio.length) parts.push("🔊 " + audio.join(", "));
+  if (subs.length) parts.push("💬 " + subs.join(", "));
+  return h("div", { class: "caption", title: t("lang_audio") + " / " + t("lang_subs") }, parts.join(" · "));
+}
+
 function offerChip(offer, mine, film) {
   const youtube = offer.provider === YOUTUBE;
   const label = offer.provider + (offer.price !== null && offer.price !== undefined ? " · " + priceLabel(offer) : "") +
     (youtube ? " ⚠️" : "") + (offer.check ? " ❔" : "");
   const tooltip = t("offer_on", { type: t("offer_" + offer.type), provider: offer.provider }) +
     (offer.quality ? ` (${offer.quality})` : "") + (youtube ? "\n" + t("yt_disclaimer") : "") +
-    (offer.check ? "\n" + t("offer_" + offer.check) : "");
+    (offer.check ? "\n" + t("offer_" + offer.check) : "") +
+    (offer.audio?.length ? "\n🔊 " + t("lang_audio") + ": " + languageNames(offer.audio).join(", ") : "") +
+    (offer.subtitles?.length ? "\n💬 " + t("lang_subs") + ": " + languageNames(offer.subtitles).join(", ") : "");
   const children = [offer.logo ? h("img", { src: offer.logo, alt: "", loading: "lazy" }) : null, h("span", {}, label)];
   const cls = "offer" + (mine ? " mine" : "");
   const url = offerUrl(offer, film);
@@ -1098,7 +1118,7 @@ function swipeCard(film, subs, offers, onAnswer, extra = null) {
     h("div", { class: "body" },
       h("h3", {}, displayTitle(film), " ", yearLabel(film), ratingBadge(film)),
       mine.length ? h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })) : null,
-      extra,
+      extra, languageLine(offers),
       ...offerChips(offers, subs, film)));
   cardEl.onAnswer = onAnswer;
   enableDrag(cardEl);

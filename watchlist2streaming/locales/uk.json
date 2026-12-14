@@ -282,5 +282,7 @@
 "saved_rename": "Назва списку (порожньо = типова назва)",
 "offer_tmdb_only": "Лише TMDB показує цю пропозицію, JustWatch – ні; вона може бути застарілою.",
 "offer_jw_only": "Лише JustWatch показує цю пропозицію, TMDB – ні.",
+"lang_audio": "Звук",
+"lang_subs": "Субтитри",
 "date_format": "%d.%m.%Y %H:%M"
 }

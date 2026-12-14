@@ -1131,3 +1131,41 @@ def test_tmdb_fills_gaps_left_by_justwatch():
         whole = both.lookup(title, 2000)
         assert whole.found and whole.ref is None and whole.runtime == 170
     assert both.id == "justwatch+tmdb"
+
+
+def test_justwatch_audio_and_subtitle_languages_with_fallback():
+    from watchlist2streaming.backends.justwatch import JustWatchBackend
+
+    node = {"objectType": "MOVIE", "id": "m1", "content": {"title": "Heat", "originalReleaseYear": 1995},
+            "offers": [{"monetizationType": "FLATRATE", "package": {"clearName": "Netflix"},
+                        "audioLanguages": ["de", "en"], "subtitleLanguages": ["de"]}]}
+    sent = []
+
+    class Answer:
+        def __init__(self, data):
+            self.data = data
+
+        def json(self):
+            return self.data
+
+    def fake(session, method, url, **kw):
+        sent.append(kw["json"]["query"])
+        if "audioLanguages" in kw["json"]["query"] and refuse:
+            return Answer({"errors": [{"message": "Cannot query field audioLanguages"}]})
+        return Answer({"data": {"popularTitles": {"edges": [{"node": node}]}}})
+
+    import watchlist2streaming.backends.justwatch as jw
+    original = jw.request_with_retry
+    jw.request_with_retry = fake
+    try:
+        refuse = False
+        offer = JustWatchBackend(country="DE", language="en").lookup("Heat", 1995).offers[0]
+        assert offer.audio == ["de", "en"] and offer.subtitles == ["de"]
+        refuse = True  # JustWatch refuses the fields: plain query, and no more tries with them
+        backend = JustWatchBackend(country="DE", language="en")
+        assert backend.lookup("Heat", 1995).found
+        sent.clear()
+        backend.lookup("Heat", 1995)
+        assert len(sent) == 1 and "audioLanguages" not in sent[0]
+    finally:
+        jw.request_with_retry = original

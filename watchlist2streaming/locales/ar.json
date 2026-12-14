@@ -282,5 +282,7 @@
 "saved_rename": "سمِّ هذه القائمة (فارغ = الاسم الافتراضي)",
 "offer_tmdb_only": "TMDB فقط يعرض هذا العرض ولا يعرضه JustWatch – قد يكون قديمًا.",
 "offer_jw_only": "JustWatch فقط يعرض هذا العرض ولا يعرضه TMDB.",
+"lang_audio": "الصوت",
+"lang_subs": "الترجمة",
 "date_format": "%Y-%m-%d %H:%M"
 }

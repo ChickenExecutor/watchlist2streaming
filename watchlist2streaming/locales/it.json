@@ -282,5 +282,7 @@
 "saved_rename": "Dai un nome alla lista (vuoto = nome predefinito)",
 "offer_tmdb_only": "Solo TMDB elenca questa offerta, JustWatch no: potrebbe essere obsoleta.",
 "offer_jw_only": "Solo JustWatch elenca questa offerta, TMDB no.",
+"lang_audio": "Audio",
+"lang_subs": "Sottotitoli",
 "date_format": "%d/%m/%Y %H:%M"
 }

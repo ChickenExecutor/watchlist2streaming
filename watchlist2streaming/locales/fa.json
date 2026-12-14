@@ -282,5 +282,7 @@
 "saved_rename": "نام فهرست (خالی = نام پیش‌فرض)",
 "offer_tmdb_only": "فقط TMDB این پیشنهاد را نشان می‌دهد و JustWatch نه – شاید قدیمی باشد.",
 "offer_jw_only": "فقط JustWatch این پیشنهاد را نشان می‌دهد و TMDB نه.",
+"lang_audio": "صدا",
+"lang_subs": "زیرنویس",
 "date_format": "%Y-%m-%d %H:%M"
 }

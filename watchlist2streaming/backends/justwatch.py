@@ -25,7 +25,7 @@ MONETIZATION = {
     "BUY": "buy",
 }
 
-QUERY = """
+QUERY_TEMPLATE = """
 query GetSearchTitles(
   $searchTitlesFilter: TitleFilter!,
   $country: Country!,
@@ -57,6 +57,7 @@ query GetSearchTitles(
           retailPriceValue
           currency
           standardWebURL
+          %(extra)s
           package {
             clearName
             technicalName
@@ -68,6 +69,10 @@ query GetSearchTitles(
   }
 }
 """
+
+QUERY = QUERY_TEMPLATE % {"extra": ""}
+# audio and subtitle languages: asked for first; dropped for good if JustWatch refuses the fields
+QUERY_LANGUAGES = QUERY_TEMPLATE % {"extra": "audioLanguages subtitleLanguages"}
 
 
 TITLE_QUERY = """
@@ -103,12 +108,21 @@ class JustWatchBackend:
         self.country = country
         self.language = language
         self.session = session or new_session()
+        self._languages_broken = False  # set when JustWatch refuses the language fields
         self._localize_broken = False  # set when JustWatch refuses the title-only query
 
     def _query(self, title: str, language: str) -> dict:
+        if not self._languages_broken:
+            try:
+                return self._query_with(title, language, QUERY_LANGUAGES)
+            except RuntimeError:
+                self._languages_broken = True  # retry without; the plain query decides if it is a real error
+        return self._query_with(title, language, QUERY)
+
+    def _query_with(self, title: str, language: str, query: str) -> dict:
         payload = {
             "operationName": "GetSearchTitles",
-            "query": QUERY,
+            "query": query,
             "variables": {
                 "searchTitlesFilter": {"searchQuery": title, "objectTypes": ["MOVIE"]},
                 "country": self.country,
@@ -170,6 +184,8 @@ class JustWatchBackend:
                     url=o.get("standardWebURL"),
                     logo=_image(package.get("icon")),
                     quality=o.get("presentationType"),
+                    audio=[str(x) for x in o.get("audioLanguages") or []] or None,
+                    subtitles=[str(x) for x in o.get("subtitleLanguages") or []] or None,
                 )
             )
 
