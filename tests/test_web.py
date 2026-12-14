@@ -1130,7 +1130,7 @@ def test_tmdb_fills_gaps_left_by_justwatch():
     for title in ("Unknown", "Down"):  # not found / lookup failed: TMDB answers, without its foreign id
         whole = both.lookup(title, 2000)
         assert whole.found and whole.ref is None and whole.runtime == 170
-    assert both.id == "justwatch+tmdb"
+    assert both.cache_id == "justwatch+tmdb" and both.id == "justwatch"
 
 
 def test_justwatch_audio_and_subtitle_languages_with_fallback():

@@ -13,17 +13,22 @@ from .models import Availability, WatchlistEntry
 ProgressCallback = Callable[[int, int, WatchlistEntry], None]
 
 
+def cache_id(backend: Backend) -> str:
+    """The cache namespace of a backend: its id, with a version when its results gained new details."""
+    return getattr(backend, "cache_id", backend.id)
+
+
 def cache_key(backend: Backend, entry: WatchlistEntry) -> str:
     country = getattr(backend, "country", "")
     language = getattr(backend, "language", "")
-    return f"{backend.id}:{country}:{language}:{entry.key}"
+    return f"{cache_id(backend)}:{country}:{language}:{entry.key}"
 
 
 def _other_languages(
     backend: Backend, cache: AvailabilityCache, wanted: set[str]
 ) -> dict[str, tuple[Availability, float]]:
     """Fresh cached results for these entry keys in another language, newest first."""
-    prefix = f"{backend.id}:{getattr(backend, 'country', '')}:"
+    prefix = f"{cache_id(backend)}:{getattr(backend, 'country', '')}:"
     own = getattr(backend, "language", "")
     found: dict[str, tuple[Availability, float]] = {}
     for key, value, stamp in cache.fresh_items(prefix):

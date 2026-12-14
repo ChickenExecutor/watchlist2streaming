@@ -7,6 +7,8 @@ the app to the TMDB backend.
 
 from __future__ import annotations
 
+import logging
+
 import requests
 
 from ..models import Availability, Offer, dedupe_offers
@@ -24,6 +26,8 @@ MONETIZATION = {
     "RENT": "rent",
     "BUY": "buy",
 }
+
+log = logging.getLogger(__name__)
 
 QUERY_TEMPLATE = """
 query GetSearchTitles(
@@ -98,6 +102,7 @@ def _image(path: str | None) -> str | None:
 
 class JustWatchBackend:
     id = "justwatch"
+    cache_id = "justwatch.2"  # .2: offers carry audio and subtitle languages; older cached results do not
 
     def __init__(
         self,
@@ -115,8 +120,11 @@ class JustWatchBackend:
         if not self._languages_broken:
             try:
                 return self._query_with(title, language, QUERY_LANGUAGES)
-            except RuntimeError:
-                self._languages_broken = True  # retry without; the plain query decides if it is a real error
+            except RuntimeError as exc:
+                if any(w in str(exc) for w in ("audioLanguages", "subtitleLanguages", "Cannot query field")):
+                    self._languages_broken = True  # JustWatch does not know the fields: stop asking for them
+                    log.warning("JustWatch refused the language fields (%s): no audio/subtitle languages", exc)
+                # any other error: just this once, without them; the plain query decides if it is a real error
         return self._query_with(title, language, QUERY)
 
     def _query_with(self, title: str, language: str, query: str) -> dict:
