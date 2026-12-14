@@ -1075,12 +1075,14 @@ def test_tmdb_offers_are_checked_against_justwatch():
 
     tmdb = Availability(found=True, offers=[Offer("Disney Plus", "flatrate"), Offer("Netflix", "flatrate"),
                                             Offer("Apple TV", "rent", 3.99)])
-    jw = Availability(found=True, runtime=170, offers=[Offer("Netflix", "flatrate", url="https://netflix.com/t/1"),
+    jw = Availability(found=True, runtime=170, offers=[Offer("Netflix", "flatrate", url="https://netflix.com/t/1", audio=["de"]),
                                                        Offer("Apple TV", "rent"), Offer("Max", "flatrate")])
     merged = {(o.provider, o.type): o.check for o in merge(tmdb, jw).offers}
     assert merged == {("Disney Plus", "flatrate"): "tmdb_only", ("Netflix", "flatrate"): None,
                       ("Apple TV", "rent"): None, ("HBO Max", "flatrate"): "jw_only"}
     assert merge(tmdb, jw).runtime == 170
+    netflix = [o for o in merge(tmdb, jw).offers if o.provider == "Netflix"][0]
+    assert netflix.audio == ["de"] and netflix.url == "https://netflix.com/t/1"  # confirmed offers take JustWatch's details
     assert merge(tmdb, Availability(found=False)) is tmdb  # JustWatch does not know the film: no judgement
 
     class Down(FakeBackend):

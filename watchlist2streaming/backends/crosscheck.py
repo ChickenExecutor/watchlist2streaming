@@ -22,9 +22,15 @@ def merge(primary: Availability, other: Availability) -> Availability:
     """`primary` (TMDB) with every disagreement against `other` (JustWatch) marked in `Offer.check`."""
     if not (primary.found and other.found):
         return primary  # one of them does not know the film: nothing to compare
-    theirs = {_same(o) for o in other.offers}
+    theirs = {_same(o): o for o in other.offers}
     mine = {_same(o) for o in primary.offers}
-    offers = [o if _same(o) in theirs else replace(o, check=TMDB_ONLY) for o in primary.offers]
+    offers = []
+    for o in primary.offers:
+        match = theirs.get(_same(o))
+        if match is None:
+            offers.append(replace(o, check=TMDB_ONLY))
+        else:  # confirmed: JustWatch also knows the languages (and the service's own page)
+            offers.append(replace(o, audio=match.audio, subtitles=match.subtitles, url=match.url or o.url))
     offers += [replace(o, check=JW_ONLY) for o in other.offers if _same(o) not in mine]
     return replace(primary, offers=dedupe_offers(offers), runtime=primary.runtime or other.runtime)
 
