@@ -31,6 +31,9 @@ log = logging.getLogger(__name__)
 BackendFactory = Callable[..., Backend]
 
 
+WORKERS = 2  # refreshes that run at the same time (each looks up its films on a few threads)
+
+
 class JobRunner:
     def __init__(
         self,
@@ -68,7 +71,13 @@ class JobRunner:
     # ------------------------------------------------------------- status
     def status(self, profile_id: str) -> dict:
         with self._lock:
-            return dict(self._status.get(profile_id) or {"state": "idle"})
+            status = dict(self._status.get(profile_id) or {"state": "idle"})
+            if status.get("state") == "queued":  # who it is waiting for
+                for other, st in self._status.items():
+                    if other != profile_id and st.get("state") == "running":
+                        status["behind"] = {"profile": other, "done": st.get("done", 0), "total": st.get("total", 0)}
+                        break
+            return status
 
     def _set(self, profile_id: str, **values: object) -> None:
         with self._lock:
@@ -103,7 +112,8 @@ class JobRunner:
         return self.status(profile_id)
 
     def start(self) -> None:
-        threading.Thread(target=self._worker, name="w2s-worker", daemon=True).start()
+        for i in range(WORKERS):  # a small profile need not wait for a big one's refresh
+            threading.Thread(target=self._worker, name=f"w2s-worker-{i}", daemon=True).start()
         if self.refresh_hour is not None:
             threading.Thread(target=self._scheduler, name="w2s-scheduler", daemon=True).start()
         if self.youtube is not None and self.youtube.enabled:
@@ -265,6 +275,7 @@ class JobRunner:
                 self._queued_priority.pop(profile_id, None)
                 if (self._status.get(profile_id) or {}).get("state") != "queued":
                     continue  # already done by an earlier (higher priority) entry
+                self._status[profile_id]["state"] = "running"  # claimed: no second worker takes it
             try:
                 self.run(profile_id, sync=sync, force=force)
             except Exception as exc:  # keep the worker alive whatever happens
@@ -293,6 +304,14 @@ class JobRunner:
             self._set(profile_id, state="idle", error="Unknown profile")
             return
         self._set(profile_id, state="running", done=0, total=0, error=None, warning=None, ratings_error=None)
+        started = time.time()
+        log.info("Refresh of %s started", profile_id)
+        try:
+            self._run(profile, profile_id, sync, force)
+        finally:
+            log.info("Refresh of %s finished after %.0f s", profile_id, time.time() - started)
+
+    def _run(self, profile: Profile, profile_id: str, sync: bool, force: bool) -> None:
         settings = profile.settings()
 
         if sync and settings.letterboxd_user and settings.letterboxd_tos_ack:

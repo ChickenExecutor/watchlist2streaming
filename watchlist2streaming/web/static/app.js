@@ -366,7 +366,9 @@ function renderStatus() {
   const s = state.profile.status || {};
   el.className = "status";
   let text;
-  if (s.state === "queued") text = t("status_queued");
+  if (s.state === "queued") {
+    text = t("status_queued") + (s.behind ? ` (${s.behind.profile}: ${s.behind.done}/${s.behind.total || "…"})` : "");
+  }
   else if (s.state === "running" && s.phase === "sync") text = t("status_sync");
   else if (s.state === "running" && s.phase === "ratings") text = t("loading_ratings", { done: s.done || 0, total: s.total || "…" });
   else if (s.state === "running") text = t("status_running", { done: s.done || 0, total: s.total || "…" });

@@ -1171,7 +1171,8 @@ def test_justwatch_audio_and_subtitle_languages_with_fallback():
         jw.request_with_retry = original
 
 
-def test_a_persons_refresh_goes_before_automatic_ones(tmp_path):
+def test_a_persons_refresh_goes_before_automatic_ones(tmp_path, monkeypatch):
+    monkeypatch.setattr("watchlist2streaming.web.jobs.WORKERS", 1)  # one at a time: the order shows
     store = ProfileStore(tmp_path)
     for name in ("Anna", "Ben", "Cleo"):
         store.create(name, "pw1234")
@@ -1187,3 +1188,11 @@ def test_a_persons_refresh_goes_before_automatic_ones(tmp_path):
     while len(order) < 3 and time.time() < deadline:
         time.sleep(0.05)
     assert order[:2] == ["cleo", "ben"] and sorted(order) == ["anna", "ben", "cleo"]
+
+
+def test_a_queued_refresh_says_who_it_waits_for(tmp_path):
+    store = ProfileStore(tmp_path)
+    jobs = JobRunner(store, AvailabilityCache(tmp_path / "c.json"), lambda *a, **k: FakeBackend(), refresh_hour=None)
+    jobs._set("big", state="running", done=40, total=900)
+    jobs.enqueue("anna")
+    assert jobs.status("anna")["behind"] == {"profile": "big", "done": 40, "total": 900}
