@@ -117,15 +117,17 @@ class JustWatchBackend:
         self._localize_broken = False  # set when JustWatch refuses the title-only query
 
     def _query(self, title: str, language: str) -> dict:
-        if not self._languages_broken:
-            try:
-                return self._query_with(title, language, QUERY_LANGUAGES)
-            except RuntimeError as exc:
-                if any(w in str(exc) for w in ("audioLanguages", "subtitleLanguages", "Cannot query field")):
-                    self._languages_broken = True  # JustWatch does not know the fields: stop asking for them
-                    log.warning("JustWatch refused the language fields (%s): no audio/subtitle languages", exc)
-                # any other error: just this once, without them; the plain query decides if it is a real error
-        return self._query_with(title, language, QUERY)
+        if self._languages_broken:
+            return self._query_with(title, language, QUERY)
+        try:
+            return self._query_with(title, language, QUERY_LANGUAGES)
+        except (RuntimeError, requests.HTTPError) as exc:
+            # a schema error (GraphQL answers those with HTTP 400 or an "errors" list) or any other failure:
+            # the plain query tells which. If only that one works, the language fields are the problem.
+            data = self._query_with(title, language, QUERY)
+            self._languages_broken = True
+            log.warning("JustWatch refused the language fields (%s): no audio/subtitle languages", exc)
+            return data
 
     def _query_with(self, title: str, language: str, query: str) -> dict:
         payload = {

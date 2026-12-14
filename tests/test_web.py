@@ -1198,3 +1198,43 @@ def test_a_queued_refresh_says_who_it_waits_for(tmp_path):
     jobs._set("big", state="running", done=40, total=900)
     jobs.enqueue("anna")
     assert jobs.status("anna")["behind"] == {"profile": "big", "done": 40, "total": 900}
+
+
+def test_justwatch_language_fields_refused_with_http_error():
+    import requests
+    import watchlist2streaming.backends.justwatch as jw
+
+    node = {"objectType": "MOVIE", "id": "m1", "content": {"title": "Heat", "originalReleaseYear": 1995}, "offers": []}
+    sent = []
+
+    class Answer:
+        def json(self):
+            return {"data": {"popularTitles": {"edges": [{"node": node}]}}}
+
+    def fake(session, method, url, **kw):
+        sent.append(kw["json"]["query"])
+        if "audioLanguages" in kw["json"]["query"]:
+            raise requests.HTTPError("400 Client Error")
+        return Answer()
+
+    original, jw.request_with_retry = jw.request_with_retry, fake
+    try:
+        backend = jw.JustWatchBackend(country="DE", language="en")
+        assert backend.lookup("Heat", 1995).found
+        sent.clear()
+        backend.lookup("Heat", 1995)
+        assert len(sent) == 1 and "audioLanguages" not in sent[0]  # not asked for again
+        sent.clear()
+
+        def down(session, method, url, **kw):  # a real outage (403): the error is raised, languages stay on
+            raise requests.HTTPError("403 Forbidden")
+        jw.request_with_retry = down
+        other = jw.JustWatchBackend(country="DE", language="en")
+        try:
+            other.lookup("Heat", 1995)
+            raise AssertionError("expected an error")
+        except requests.HTTPError:
+            pass
+        assert not other._languages_broken
+    finally:
+        jw.request_with_retry = original
