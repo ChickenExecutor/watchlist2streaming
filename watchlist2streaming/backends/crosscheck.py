@@ -34,7 +34,7 @@ class CrossCheckBackend:
 
     def __init__(self, primary, other) -> None:
         self.primary, self.other = primary, other
-        self.id = primary.id
+        self.id = primary.id + "+" + other.id  # its own cache: older, gap-ridden entries are not reused
         if hasattr(primary, "localize"):
             self.localize = primary.localize
 

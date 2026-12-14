@@ -1091,7 +1091,7 @@ def test_tmdb_offers_are_checked_against_justwatch():
         id = "tmdb"
 
     both = CrossCheckBackend(Primary(), Down())
-    assert both.id == "tmdb" and both.lookup("Heat", 1995).found  # a failing second opinion changes nothing
+    assert both.id == "tmdb+fake" and both.lookup("Heat", 1995).found  # a failing second opinion changes nothing
 
 
 def test_library_card_services_are_memberships_not_free():
@@ -1130,4 +1130,4 @@ def test_tmdb_fills_gaps_left_by_justwatch():
     for title in ("Unknown", "Down"):  # not found / lookup failed: TMDB answers, without its foreign id
         whole = both.lookup(title, 2000)
         assert whole.found and whole.ref is None and whole.runtime == 170
-    assert both.id == "justwatch"
+    assert both.id == "justwatch+tmdb"
