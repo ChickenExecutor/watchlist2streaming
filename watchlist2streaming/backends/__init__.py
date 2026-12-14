@@ -2,6 +2,7 @@
 
 from .base import Backend
 from .crosscheck import CrossCheckBackend
+from .fallback import FallbackBackend
 from .justwatch import JustWatchBackend
 from .tmdb import TMDBBackend
 
@@ -50,5 +51,8 @@ def make_backend(
         second = JustWatchBackend(country=country, language="en")  # only its offers are used
         return CrossCheckBackend(tmdb, second)
     if backend_id == "justwatch":
-        return JustWatchBackend(country=country, language=backend_language("justwatch", language))
+        jw = JustWatchBackend(country=country, language=backend_language("justwatch", language))
+        if tmdb_key and crosscheck:  # TMDB fills the gaps (pictures, runtime) when the server has a key
+            return FallbackBackend(jw, TMDBBackend(tmdb_key, country=country, language=backend_language("tmdb", language)))
+        return jw
     raise ValueError(f"Unknown backend: {backend_id}")

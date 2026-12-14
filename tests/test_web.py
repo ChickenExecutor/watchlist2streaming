@@ -1101,3 +1101,33 @@ def test_library_card_services_are_memberships_not_free():
     assert {o.provider: o.type for o in offers} == {"Filmfriend": "flatrate", "Pluto TV": "ads", "Netflix": "flatrate"}
     old = Availability.from_dict({"found": True, "offers": [{"provider": "filmfriend", "type": "free"}]})
     assert old.offers[0].type == "flatrate"  # results stored before the change
+
+
+def test_tmdb_fills_gaps_left_by_justwatch():
+    from watchlist2streaming.backends.fallback import FallbackBackend
+
+    class JW(FakeBackend):
+        id = "justwatch"
+
+        def lookup(self, title, year):
+            if title == "Unknown":
+                return Availability.not_found()
+            if title == "Down":
+                raise RuntimeError("blocked")
+            return Availability(found=True, title=title, year=year, ref="jw1", offers=[Offer("Netflix", "flatrate")])
+
+    class TM(FakeBackend):
+        id = "tmdb"
+
+        def lookup(self, title, year):
+            return Availability(found=True, title=title, year=year, poster="https://img/p.jpg", runtime=170, ref="9",
+                                offers=[Offer("Disney Plus", "flatrate")])
+
+    both = FallbackBackend(JW(), TM())
+    gap = both.lookup("Heat", 1995)
+    assert gap.poster == "https://img/p.jpg" and gap.runtime == 170
+    assert [o.provider for o in gap.offers] == ["Netflix"] and gap.ref == "jw1"  # offers stay JustWatch's
+    for title in ("Unknown", "Down"):  # not found / lookup failed: TMDB answers, without its foreign id
+        whole = both.lookup(title, 2000)
+        assert whole.found and whole.ref is None and whole.runtime == 170
+    assert both.id == "justwatch"

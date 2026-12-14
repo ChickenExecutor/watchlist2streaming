@@ -761,7 +761,7 @@ function card(film, offers, subs) {
   const poster = a?.poster
     ? h("img", { class: "poster", src: a.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
     : h("div", { class: "poster empty" }, "🎬");
-  const body = [h("h3", {}, title, " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film))];
+  const body = [h("h3", {}, title, " ", yearLabel(film), ratingBadge(film))];
   if (title !== film.name) body.push(h("div", { class: "caption" }, film.name));
   body.push(listsCaption(film));
   const mine = includedIn(film, subs);
@@ -782,6 +782,13 @@ function card(film, offers, subs) {
   }
   if (links.length) body.push(h("div", { class: "links" }, links));
   return h("article", { class: "card" }, poster, h("div", { class: "body" }, body));
+}
+
+/** "(1995) · 2 h 50 min": the year, and the runtime when the data source knows it. */
+function yearLabel(film) {
+  const min = film.availability?.runtime;
+  const length = min ? ` · ${Math.floor(min / 60) ? Math.floor(min / 60) + " h " : ""}${min % 60 ? (min % 60) + " min" : ""}`.trimEnd() : "";
+  return h("small", {}, `(${film.year || "?"})` + length);
 }
 
 function ratingBadge(film) {
@@ -1054,7 +1061,7 @@ function swipeView(visible, subs) {
         f.availability?.poster
           ? h("img", { src: f.availability.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
           : h("div", { class: "thumb" }, "🎬"),
-        h("div", {}, h("h3", {}, displayTitle(f), " ", h("small", {}, `(${f.year || "?"})`), ratingBadge(f)),
+        h("div", {}, h("h3", {}, displayTitle(f), " ", yearLabel(f), ratingBadge(f)),
           ...offerChips(offersFor(f), subs, f)))),
       chosen.length ? h("details", {}, h("summary", {}, t("swipe_copy")), area) : null,
       h("div", { class: "row-buttons" },
@@ -1089,7 +1096,7 @@ function swipeCard(film, subs, offers, onAnswer, extra = null) {
       ? h("img", { class: "poster", src: a.poster, alt: "", draggable: "false", referrerpolicy: "no-referrer" })
       : h("div", { class: "poster empty" }, "🎬"),
     h("div", { class: "body" },
-      h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film)),
+      h("h3", {}, displayTitle(film), " ", yearLabel(film), ratingBadge(film)),
       mine.length ? h("div", { class: "caption mine" }, t("included_in", { services: mine.join(", ") })) : null,
       extra,
       ...offerChips(offers, subs, film)));
@@ -1411,7 +1418,7 @@ function resultRow(film, subs, extra) {
     film.availability?.poster
       ? h("img", { src: film.availability.poster, alt: "", loading: "lazy", referrerpolicy: "no-referrer" })
       : h("div", { class: "thumb" }, "🎬"),
-    h("div", {}, h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`), ratingBadge(film)),
+    h("div", {}, h("h3", {}, displayTitle(film), " ", yearLabel(film), ratingBadge(film)),
       extra, ...offerChips(film.availability?.offers || [], subs, film)));
 }
 
@@ -1443,7 +1450,7 @@ function showMatch(key) {
       film.availability?.poster
         ? h("img", { src: film.availability.poster, alt: "", referrerpolicy: "no-referrer" })
         : h("div", { class: "thumb" }, "🎬"),
-      h("h3", {}, displayTitle(film), " ", h("small", {}, `(${film.year || "?"})`)),
+      h("h3", {}, displayTitle(film), " ", yearLabel(film)),
       h("p", { class: "note" }, t("night_match_note")),
       h("div", { class: "row-buttons" },
         h("button", { onclick: close }, t("night_keep_swiping")),
