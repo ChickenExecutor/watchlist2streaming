@@ -88,6 +88,7 @@ class RatingCache:
         self.path = Path(path)
         self.ttl = ttl
         self._lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self._data: dict[str, dict] = {}
         try:
             self._data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -121,12 +122,13 @@ class RatingCache:
             }
 
     def save(self) -> None:
-        with self._lock:
-            payload = json.dumps(self._data)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        tmp.replace(self.path)
+        with self._save_lock:  # two refreshes may save at once: one temp file at a time
+            with self._lock:
+                payload = json.dumps(self._data)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(payload, encoding="utf-8")
+            tmp.replace(self.path)
 
 
 def fetch_rating(session: requests.Session, url: str) -> Rating | None:

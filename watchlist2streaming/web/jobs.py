@@ -84,6 +84,19 @@ class JobRunner:
             current = self._status.setdefault(profile_id, {"state": "idle"})
             current.update(values)
 
+    def _finish(self, profile_id: str, **values: object) -> None:
+        """A refresh ended. If another was asked for meanwhile, go straight to "queued": never a gap showing "idle"."""
+        with self._lock:
+            current = self._status.setdefault(profile_id, {"state": "idle"})
+            current.update(values)
+            again = self._again.pop(profile_id, None)
+            if again:
+                current.update(state="queued", done=0, total=0)
+                self._queued_priority[profile_id] = 0
+                self._queue.put((0, next(self._order), profile_id, again[0], again[1]))
+            else:
+                current["state"] = "idle"
+
     def forget(self, profile_id: str) -> None:
         with self._lock:
             self._status.pop(profile_id, None)
@@ -280,11 +293,7 @@ class JobRunner:
                 self.run(profile_id, sync=sync, force=force)
             except Exception as exc:  # keep the worker alive whatever happens
                 log.exception("Refresh of %s failed", profile_id)
-                self._set(profile_id, state="idle", error=str(exc))
-            with self._lock:
-                again = self._again.pop(profile_id, None)
-            if again:
-                self.enqueue(profile_id, sync=again[0], force=again[1])
+                self._finish(profile_id, error=str(exc))
 
     def _scheduler(self) -> None:
         while True:
@@ -301,7 +310,7 @@ class JobRunner:
         try:
             profile = self.store.get(profile_id)
         except ProfileError:
-            self._set(profile_id, state="idle", error="Unknown profile")
+            self._finish(profile_id, error="Unknown profile")
             return
         self._set(profile_id, state="running", done=0, total=0, error=None, warning=None, ratings_error=None)
         started = time.time()
@@ -328,7 +337,7 @@ class JobRunner:
 
         entries = profile.entries()
         if not entries:
-            self._set(profile_id, state="idle", phase=None)
+            self._finish(profile_id, phase=None)
             return
 
         try:
@@ -336,7 +345,7 @@ class JobRunner:
             country = profile_country(settings)
             backend = self.make_backend(used, tmdb_key=self.tmdb_key, country=country, language=settings.language)
         except ValueError as exc:
-            self._set(profile_id, state="idle", phase=None, error=str(exc))
+            self._finish(profile_id, phase=None, error=str(exc))
             return
 
         self._set(profile_id, phase="lookup", total=len(entries))
@@ -365,9 +374,8 @@ class JobRunner:
             _, error = fetch_ratings(entries, self.ratings, workers=1, delay=0.5, progress=rating_progress)
             if error:
                 self._set(profile_id, ratings_error=error)
-        self._set(
+        self._finish(
             profile_id,
-            state="idle",
             phase=None,
             done=len(entries),
             finished_at=datetime.now().isoformat(timespec="seconds"),

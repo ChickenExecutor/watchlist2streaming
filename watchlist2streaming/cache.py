@@ -17,6 +17,7 @@ class AvailabilityCache:
         self.path = Path(path)
         self.ttl = ttl
         self._lock = threading.Lock()
+        self._save_lock = threading.Lock()
         self._data: dict[str, dict] = {}
         if self.path.exists():
             try:
@@ -53,9 +54,10 @@ class AvailabilityCache:
             self._data[key] = {"t": time.time() if stamp is None else stamp, "data": value.to_dict()}
 
     def save(self) -> None:
-        with self._lock:
-            payload = json.dumps(self._data, ensure_ascii=False)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(payload, encoding="utf-8")
-        tmp.replace(self.path)
+        with self._save_lock:  # two refreshes may save at once: one temp file at a time
+            with self._lock:
+                payload = json.dumps(self._data, ensure_ascii=False)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(payload, encoding="utf-8")
+            tmp.replace(self.path)
