@@ -358,6 +358,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "lang_audio": "Audio",
         "lang_subs": "Subtitles",
         "any_language": "Any language",
+        "languages_title": "Languages shown",
+        "languages_help": "Audio and subtitle languages to show on films and in the audio filter. None chosen = all.",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -692,6 +694,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "lang_audio": "Ton",
         "lang_subs": "Untertitel",
         "any_language": "Jede Sprache",
+        "languages_title": "Angezeigte Sprachen",
+        "languages_help": "Ton- und Untertitelsprachen, die bei Filmen und im Ton-Filter erscheinen. Keine gewählt = alle.",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

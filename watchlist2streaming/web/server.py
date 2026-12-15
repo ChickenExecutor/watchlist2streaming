@@ -57,7 +57,7 @@ COOKIE = "w2s_auth"
 PROFILE_COOKIE_DAYS = 90
 SETTABLE = {
     "subscriptions", "subscriptions_asked", "backend", "language", "letterboxd_user", "letterboxd_tos_ack", "page_size",
-    "simplify_services", "show_ratings", "show_youtube", "country",
+    "simplify_services", "show_ratings", "show_youtube", "country", "shown_languages",
 }
 
 
@@ -370,6 +370,8 @@ class App:
                 raise ProfileError("Unknown data source")
             elif key == "language" and value not in LANGUAGES:
                 raise ProfileError("Unknown language")
+            elif key == "shown_languages":
+                value = sorted({str(v).strip()[:12] for v in value if str(v).strip()})[:60]
             elif key == "country" and value not in COUNTRIES:
                 raise ProfileError("Unknown country")
             elif key == "letterboxd_user":

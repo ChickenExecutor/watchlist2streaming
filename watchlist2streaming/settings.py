@@ -22,6 +22,7 @@ class Settings:
     page_size: int = 24  # films per page in the card view; 0 = all
     simplify_services: bool = False  # group channels/ad tiers, see grouping.py
     show_youtube: bool = True  # include films that are free on YouTube (display only)
+    shown_languages: list[str] = field(default_factory=list)  # audio/subtitle languages to show; none = all
     show_ratings: bool = True  # Letterboxd ratings (only fetched after letterboxd_tos_ack)
 
     @classmethod

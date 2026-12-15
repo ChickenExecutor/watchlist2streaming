@@ -1238,3 +1238,13 @@ def test_justwatch_language_fields_refused_with_http_error():
         assert not other._languages_broken
     finally:
         jw.request_with_retry = original
+
+
+def test_shown_languages_setting(web):
+    session, base = web
+    session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+    url = base + "/api/profiles/anna"
+    assert session.get(url).json()["settings"]["shown_languages"] == []  # none chosen: all shown
+    done = session.put(url + "/settings", json={"shown_languages": ["en", " de ", "en", ""]}).json()
+    assert done["shown_languages"] == ["de", "en"]
+    assert session.get(url).json()["settings"]["shown_languages"] == ["de", "en"]

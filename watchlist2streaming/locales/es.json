@@ -285,5 +285,7 @@
 "lang_audio": "Audio",
 "lang_subs": "Subtítulos",
 "any_language": "Cualquier idioma",
+"languages_title": "Idiomas mostrados",
+"languages_help": "Idiomas de audio y subtítulos que se muestran en las películas y en el filtro de audio. Ninguno = todos.",
 "date_format": "%d/%m/%Y %H:%M"
 }

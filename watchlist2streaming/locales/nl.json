@@ -285,5 +285,7 @@
 "lang_audio": "Audio",
 "lang_subs": "Ondertitels",
 "any_language": "Elke taal",
+"languages_title": "Getoonde talen",
+"languages_help": "Audio- en ondertiteltalen die bij films en in het audiofilter staan. Geen gekozen = alle.",
 "date_format": "%d-%m-%Y %H:%M"
 }

@@ -683,7 +683,7 @@ function rerenderKeepingFocus(input) {
 /** Audio languages some offer of the profile's films has (none: the data source gives no languages). */
 function allAudioLanguages() {
   const codes = new Set();
-  for (const film of films()) for (const o of film.availability?.offers || []) for (const c of o.audio || []) codes.add(c);
+  for (const film of films()) for (const o of film.availability?.offers || []) for (const c of shownLanguages(o.audio)) codes.add(c);
   return [...codes].sort((a, b) => languageNames([a])[0].localeCompare(languageNames([b])[0], state.lang));
 }
 
@@ -842,6 +842,21 @@ function offerUrl(offer, film) {
   return `/api/profiles/${encodeURIComponent(state.profile.id)}/go?${q}`;
 }
 
+/** The languages the profile wants to see (Settings); none chosen = all. */
+function shownLanguages(codes) {
+  const chosen = state.profile?.settings?.shown_languages || [];
+  return chosen.length ? (codes || []).filter((c) => chosen.includes(c)) : codes || [];
+}
+
+/** Every audio and subtitle language any film's offer has. */
+function allLanguageCodes() {
+  const codes = new Set();
+  for (const film of films()) {
+    for (const o of film.availability?.offers || []) for (const c of [...(o.audio || []), ...(o.subtitles || [])]) codes.add(c);
+  }
+  return [...codes].sort((a, b) => languageNames([a])[0].localeCompare(languageNames([b])[0], state.lang));
+}
+
 function languageNames(codes) {
   let names = null;
   try { names = new Intl.DisplayNames([state.lang], { type: "language" }); } catch (e) { /* codes then */ }
@@ -850,7 +865,7 @@ function languageNames(codes) {
 
 /** "🔊 German, English · 💬 German": the languages of a film's offers (every service together). */
 function languageLine(offers) {
-  const pick = (key) => languageNames((offers || []).flatMap((o) => o[key] || []));
+  const pick = (key) => languageNames(shownLanguages((offers || []).flatMap((o) => o[key] || [])));
   const audio = pick("audio"), subs = pick("subtitles");
   if (!audio.length && !subs.length) return null;
   const parts = [];
@@ -866,8 +881,8 @@ function offerChip(offer, mine, film) {
   const tooltip = t("offer_on", { type: t("offer_" + offer.type), provider: offer.provider }) +
     (offer.quality ? ` (${offer.quality})` : "") + (youtube ? "\n" + t("yt_disclaimer") : "") +
     (offer.check ? "\n" + t("offer_" + offer.check) : "") +
-    (offer.audio?.length ? "\n🔊 " + t("lang_audio") + ": " + languageNames(offer.audio).join(", ") : "") +
-    (offer.subtitles?.length ? "\n💬 " + t("lang_subs") + ": " + languageNames(offer.subtitles).join(", ") : "");
+    (shownLanguages(offer.audio).length ? "\n🔊 " + t("lang_audio") + ": " + languageNames(shownLanguages(offer.audio)).join(", ") : "") +
+    (shownLanguages(offer.subtitles).length ? "\n💬 " + t("lang_subs") + ": " + languageNames(shownLanguages(offer.subtitles)).join(", ") : "");
   const children = [offer.logo ? h("img", { src: offer.logo, alt: "", loading: "lazy" }) : null, h("span", {}, label)];
   const cls = "offer" + (mine ? " mine" : "");
   const url = offerUrl(offer, film);
@@ -1972,6 +1987,20 @@ function settingsContent(redraw, close) {
       }), t("simplify_services")),
     h("p", { class: "note" }, t("simplify_services_help")));
 
+  // which audio/subtitle languages are shown (none ticked: all)
+  const languages = allLanguageCodes();
+  for (const c of s.shown_languages || []) if (!languages.includes(c)) languages.push(c);
+  const languageSection = languages.length ? h("div", { class: "section" },
+    h("h3", {}, t("languages_title")),
+    h("p", { class: "note" }, t("languages_help")),
+    h("div", { class: "chips" }, languages.map((code) => {
+      const on = (s.shown_languages || []).includes(code);
+      return h("button", {
+        class: "chip-toggle" + (on ? " on" : ""),
+        onclick: () => save({ shown_languages: on ? s.shown_languages.filter((c) => c !== code) : [...(s.shown_languages || []), code] }),
+      }, languageNames([code])[0]);
+    }))) : null;
+
   // profile: password + log out
   const current = h("input", { type: "password", placeholder: t("current_password"), autocomplete: "current-password" });
   const fresh = h("input", { type: "password", placeholder: t("new_password"), autocomplete: "new-password" });
@@ -2073,7 +2102,7 @@ function settingsContent(redraw, close) {
   return h("div", {},
     h("div", { class: "dialog-head" }, h("h2", {}, `⚙️ ${t("settings")} · ${p.name}`),
       h("button", { onclick: close, "aria-label": t("close") }, "✕")),
-    h("div", { class: "dialog-body" }, general, subscriptions, sync, upload, lists, refresh, account,
+    h("div", { class: "dialog-body" }, general, subscriptions, languageSection, sync, upload, lists, refresh, account,
       p.is_admin ? adminSection(p) : null));
 }
 
