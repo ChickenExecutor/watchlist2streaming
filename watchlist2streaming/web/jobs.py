@@ -52,6 +52,7 @@ class JobRunner:
         self.cache = cache
         self.make_backend = make_backend
         self._links: dict = {}
+        self.on_results_saved: Callable[[str], None] | None = None  # e.g. to prepare the profile's page
         self._links_lock = threading.Lock()
         self.tmdb_key = tmdb_key
         self.country = country
@@ -367,6 +368,9 @@ class JobRunner:
         marks.append(("youtube", time.time()))
         profile.save_results(used, getattr(backend, "language", ""), results, country)
         marks.append(("saving", time.time()))
+        if self.on_results_saved is not None:
+            self.on_results_saved(profile_id)
+        marks.append(("page", time.time()))
         log.info("Refresh of %s, %d films: %s", profile_id, len(entries), ", ".join(
             f"{name} {end - begin:.1f} s" for (_, begin), (name, end) in zip(marks, marks[1:])))
 

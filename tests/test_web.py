@@ -998,8 +998,10 @@ def test_responses_are_compressed_and_static_files_revalidate(web):
     session.post(base + "/api/profiles/anna/watchlist", data=SAMPLE_CSV.read_bytes())
     wait_idle(session, base + "/api/profiles/anna")
     big = session.get(base + "/api/profiles/anna", headers=packed, stream=True)
-    assert big.headers["Content-Encoding"] == "gzip" and "ETag" not in big.headers
+    assert big.headers["Content-Encoding"] == "gzip" and big.headers["ETag"]
     assert json.loads(gz.decompress(big.raw.read(decode_content=False)))["films"]
+    # unchanged page: the browser keeps its copy (the same answer again, nothing sent)
+    assert session.get(base + "/api/profiles/anna", headers={**packed, "If-None-Match": big.headers["ETag"]}).status_code == 304
     assert "Content-Encoding" not in session.get(base + "/api/config", headers=packed).headers
 
 
@@ -1345,3 +1347,26 @@ def test_compact_availability_roundtrips():
     assert "error" not in compact and "price" not in compact["offers"][0]
     assert Availability.from_dict(compact) == full  # nothing lost
     assert Availability.from_dict(Availability(found=False).to_compact_dict()) == Availability(found=False)
+
+
+def test_profile_page_is_rebuilt_only_when_something_changed(tmp_path):
+    server, session, base = start(tmp_path)
+    try:
+        server_app = server.RequestHandlerClass.app
+        session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+        url = base + "/api/profiles/anna"
+        session.post(url + "/watchlist", data=SAMPLE_CSV.read_bytes())
+        wait_idle(session, url)
+        built = []
+        original = server_app._gather
+        server_app._gather = lambda profile: (built.append(1), original(profile))[1]
+        session.get(url)
+        before = len(built)
+        again = session.get(url).json()
+        assert len(built) == before and again["films"]  # the second visit used the first one's work
+        session.post(url + "/watchlist", data=SAMPLE_CSV.read_bytes())  # a change: worked out again
+        wait_idle(session, url)
+        session.get(url)
+        assert len(built) > before
+    finally:
+        server.shutdown()

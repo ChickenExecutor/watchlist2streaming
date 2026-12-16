@@ -56,10 +56,13 @@ def slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:40] or "profile"
 
 
-def _write_json(path: Path, data: object) -> None:
+def _write_json(path: Path, data: object, compact: bool = False) -> None:
+    """Write JSON. `compact` for big files: with an indent Python's slow encoder is used (10x slower)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")) if compact else json.dumps(
+        data, ensure_ascii=False, indent=1)
+    tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
 
 
@@ -341,7 +344,7 @@ class Profile:
             "films": {key: a.to_compact_dict() for key, a in results.items()},
         }
         with self.lock:
-            _write_json(self.results_path, payload)
+            _write_json(self.results_path, payload, compact=True)
 
 
 class ProfileStore:

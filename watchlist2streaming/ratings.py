@@ -89,6 +89,7 @@ class RatingCache:
         self.ttl = ttl
         self._lock = threading.Lock()
         self._save_lock = threading.Lock()
+        self.version = 0  # counts changes: pages built from ratings know when to be built again
         self._data: dict[str, dict] = {}
         try:
             self._data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -115,6 +116,7 @@ class RatingCache:
 
     def set(self, url: str, rating: Rating | None) -> None:
         with self._lock:
+            self.version += 1
             self._data[url] = {
                 "t": time.time(),
                 "v": rating.value if rating else None,

@@ -146,6 +146,9 @@ class App:
         self.throttle = Throttle()
         self.password = password
         self.tmdb_key = tmdb_key
+        self._view_cache: dict[str, dict] = {}
+        self._view_locks: dict[str, threading.Lock] = {}
+        self._view_lock = threading.Lock()
         self.jobs = jobs or JobRunner(
             self.store,
             AvailabilityCache(self.data_dir / "cache.json"),
@@ -153,6 +156,7 @@ class App:
             tmdb_key=tmdb_key,
             ratings=RatingCache(self.data_dir / "ratings.json"),
         )
+        self.jobs.on_results_saved = self.warm_profile
         self.store.ensure_admin()  # installs from before admins existed
         self.nights = NightStore(
             self.data_dir / "nights.json", self.store, ratings=self.jobs.ratings, wants_ratings=wants_ratings,
@@ -234,17 +238,30 @@ class App:
             "all_backends": list(backends.BACKEND_IDS),
         }
 
-    def profile_view(self, profile_id: str) -> dict:
-        profile = self.store.get(profile_id)
+    # ---- the profile page: what only changes when a file does is worked out once ----
+    @staticmethod
+    def _files_signature(profile: Profile, ratings_version: int) -> tuple:
+        """Changes whenever a file of the profile does (lists, results, settings) or ratings arrive."""
+        stamps = []
+        for root, _dirs, files in os.walk(profile.dir):
+            for name in sorted(files):
+                try:
+                    st = os.stat(os.path.join(root, name))
+                except OSError:
+                    continue
+                stamps.append((os.path.join(root, name), st.st_mtime_ns, st.st_size))
+        return (tuple(sorted(stamps)), ratings_version)
+
+    def _gather(self, profile: Profile) -> dict:
+        """The films, groups and lists of a profile: the slow part of its page (seconds on a Pi)."""
         marks = [("start", time.time())]
         settings = profile.settings()
         results = profile.results()
         stored = results.get("films") or {}
         marks.append(("results", time.time()))
         groups: dict[str, str] = {}
-        for availability in stored.values():
-            for offer in (availability or {}).get("offers") or []:
-                groups[offer["provider"]] = group_provider(offer["provider"])
+        for name in {o["provider"] for a in stored.values() for o in (a or {}).get("offers") or []}:
+            groups[name] = group_provider(name)
         for name in settings.subscriptions:
             groups[name] = group_provider(name)
         ratings = self.jobs.ratings if wants_ratings(settings) else None
@@ -273,24 +290,77 @@ class App:
                 }
             )
         marks.append(("films", time.time()))
+        films_json = json.dumps(films, ensure_ascii=False).encode()
+        marks.append(("json", time.time()))
         if marks[-1][1] - marks[0][1] > SLOW_REQUEST / 2:
-            log.info("Profile %s took %s", profile_id, ", ".join(
+            log.info("Profile %s: %d films gathered: %s", profile.id, len(films), ", ".join(
                 f"{name} {end - begin:.1f} s" for (_, begin), (name, end) in zip(marks, marks[1:])))
+        return {
+            "films": films, "films_json": films_json, "provider_groups": groups, "lists": profile.lists(),
+            "refreshed_at": results.get("refreshed_at"),
+            # language of the data source's titles ("de" for JustWatch, the profile's for TMDB)
+            "titles_language": (results.get("language") or "")[:2].lower(),
+            "settings": asdict(settings),
+        }
+
+    def _gathered(self, profile: Profile) -> dict:
+        ratings = self.jobs.ratings
+        key = self._files_signature(profile, ratings.version if ratings is not None else 0)
+        with self._view_lock:
+            lock = self._view_locks.setdefault(profile.id, threading.Lock())
+        with lock:  # one at a time per profile: a second visitor waits for the first one's result
+            cached = self._view_cache.get(profile.id)
+            if cached is not None and cached["key"] == key:
+                return cached
+            data = self._gather(profile)
+            data["key"] = key
+            data["last"] = None  # (bytes of the rest of the page, gzip of the whole answer)
+            self._view_cache[profile.id] = data
+            return data
+
+    def warm_profile(self, profile_id: str) -> None:
+        """Work out a profile's page ahead of time (after a refresh), so opening it is quick."""
+        try:
+            self._gathered(self.store.get(profile_id))
+        except Exception:  # only a head start
+            log.debug("Could not prepare the page of %s", profile_id, exc_info=True)
+
+    def _dynamic(self, profile: Profile, data: dict) -> dict:
         return {
             "id": profile.id,
             "name": profile.name,
             "has_password": profile.has_password(),
             "is_admin": self.store.is_admin(profile.id),
-            "settings": asdict(settings),
-            "provider_groups": groups,
-            "films": films,
-            "lists": profile.lists(),
-            "refreshed_at": results.get("refreshed_at"),
-            # language of the data source's titles ("de" for JustWatch, the profile's for TMDB)
-            "titles_language": (results.get("language") or "")[:2].lower(),
+            "settings": data["settings"],
+            "provider_groups": data["provider_groups"],
+            "lists": data["lists"],
+            "refreshed_at": data["refreshed_at"],
+            "titles_language": data["titles_language"],
             "status": self.jobs.status(profile.id),
             "nights": self.nights.nights_of(profile.id),
         }
+
+    def profile_view(self, profile_id: str) -> dict:
+        profile = self.store.get(profile_id)
+        data = self._gathered(profile)
+        return {**self._dynamic(profile, data), "films": data["films"]}
+
+    def profile_response(self, profile_id: str, by_admin: bool = False) -> tuple[bytes, bytes, str]:
+        """(JSON, its gzip, etag) of a profile's page. The 800 KB of films come ready-made from a cache."""
+        profile = self.store.get(profile_id)
+        data = self._gathered(profile)
+        rest = self._dynamic(profile, data)
+        if by_admin:
+            rest["by_admin"] = True
+        head = json.dumps(rest, ensure_ascii=False).encode()
+        last = data["last"]
+        if last is not None and last[0] == head:
+            return last[1], last[2], last[3]
+        raw = head[:-1] + b',"films":' + data["films_json"] + b"}"
+        packed = gzip.compress(raw, 1)
+        etag = '"' + hashlib.sha1(raw).hexdigest()[:24] + '"'
+        data["last"] = (head, raw, packed, etag)
+        return raw, packed, etag
 
     def save_swipe(self, profile_id: str, body: dict) -> dict:
         """Save (or update) the films said yes to in a swipe session."""
@@ -659,13 +729,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._admin(method, pid, sub, sub_action)
 
         if method == "GET" and action == "":
-            built = time.time()
-            view = app.profile_view(pid)
-            if time.time() - built > SLOW_REQUEST / 2:
-                log.info("Profile %s: %d films gathered in %.1f s", pid, len(view["films"]), time.time() - built)
-            if by_admin:
-                view["by_admin"] = True  # an admin looking at someone else's profile
-            return self._json(view)
+            raw, packed, etag = app.profile_response(pid, by_admin)
+            return self._send(200, raw, "application/json; charset=utf-8", etag=etag, gzipped=packed)
         if method == "GET" and action == "/check":
             return self._check(profile, self.path.split("?", 1)[1] if "?" in self.path else "")
         if method == "GET" and action == "/go":
@@ -983,6 +1048,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     app = App(data_dir, password=password, tmdb_key=tmdb_key, jobs=jobs)
     jobs.start()
+    threading.Thread(target=lambda: [app.warm_profile(p.id) for p in store.all()], name="w2s-warm", daemon=True).start()
     for profile in store.all():  # pick up films added while the server was off
         if needs_refresh(profile, jobs.ratings, bool(tmdb_key)):
             jobs.enqueue(profile.id, background=True)
