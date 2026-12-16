@@ -70,6 +70,53 @@ def _read_json(path: Path, default: object) -> object:
         return default
 
 
+_PARSED: dict[str, tuple[tuple[int, int], object]] = {}  # path -> (mtime, size), parsed content
+_PARSED_LOCK = threading.Lock()
+_PARSED_MAX = 64
+
+
+def _stamp(path: Path) -> tuple[int, int] | None:
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def _read_json_cached(path: Path, default: object) -> object:
+    """`_read_json`, but a big file that did not change is not parsed again (callers must not modify it)."""
+    stamp = _stamp(path)
+    key = "json:" + str(path)
+    with _PARSED_LOCK:
+        hit = _PARSED.get(key)
+    if stamp is not None and hit is not None and hit[0] == stamp:
+        return hit[1]
+    data = _read_json(path, default)
+    if stamp is not None:
+        with _PARSED_LOCK:
+            if len(_PARSED) >= _PARSED_MAX:
+                _PARSED.clear()
+            _PARSED[key] = (stamp, data)
+    return data
+
+
+def _parse_watchlist_cached(path: Path) -> list:
+    """A list's CSV parsed once per change of the file: the page reads it several times per request."""
+    stamp = _stamp(path)
+    key = "csv:" + str(path)
+    with _PARSED_LOCK:
+        hit = _PARSED.get(key)
+    if stamp is not None and hit is not None and hit[0] == stamp:
+        return list(hit[1])
+    entries = parse_watchlist(path)
+    if stamp is not None:
+        with _PARSED_LOCK:
+            if len(_PARSED) >= _PARSED_MAX:
+                _PARSED.clear()
+            _PARSED[key] = (stamp, tuple(entries))
+    return entries
+
+
 def hash_password(password: str, rounds: int = PBKDF2_ROUNDS) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, rounds)
@@ -213,7 +260,7 @@ class Profile:
         if not self.watchlist_path.exists():
             return []
         try:
-            return parse_watchlist(self.watchlist_path)
+            return _parse_watchlist_cached(self.watchlist_path)
         except WatchlistError:
             return []
 
@@ -226,7 +273,7 @@ class Profile:
         if not path.exists():
             return []
         try:
-            return parse_watchlist(path)
+            return _parse_watchlist_cached(path)
         except WatchlistError:
             return []
 
@@ -280,7 +327,7 @@ class Profile:
 
     # results
     def results(self) -> dict:
-        data = _read_json(self.results_path, {})
+        data = _read_json_cached(self.results_path, {})
         return data if isinstance(data, dict) else {}
 
     def save_results(
@@ -291,7 +338,7 @@ class Profile:
             "language": language,
             "country": country,
             "refreshed_at": datetime.now().isoformat(timespec="seconds"),
-            "films": {key: a.to_dict() for key, a in results.items()},
+            "films": {key: a.to_compact_dict() for key, a in results.items()},
         }
         with self.lock:
             _write_json(self.results_path, payload)

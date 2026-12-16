@@ -71,6 +71,13 @@ class Availability:
     def to_dict(self) -> dict:
         return asdict(self)
 
+    def to_compact_dict(self) -> dict:
+        """Like `to_dict` without empty values: much smaller when thousands of films are stored and sent."""
+        data = {k: v for k, v in asdict(self).items() if v not in (None, [], "")}
+        data["offers"] = [{k: v for k, v in o.items() if v not in (None, [], "")} for o in data.get("offers", [])]
+        data["found"] = self.found
+        return data
+
     @classmethod
     def from_dict(cls, data: dict) -> "Availability":
         known = cls.__dataclass_fields__

@@ -61,6 +61,7 @@ SETTABLE = {
 }
 
 
+SLOW_REQUEST = 1.0  # seconds: slower requests are logged
 MIN_COMPRESS = 1024  # smaller bodies aren't worth it
 _assets: dict[str, tuple[int, str, bytes, bytes]] = {}  # name -> (mtime, etag, raw, gzipped)
 _assets_lock = threading.Lock()
@@ -424,6 +425,7 @@ class Handler(BaseHTTPRequestHandler):
         elif len(body) >= MIN_COMPRESS and "gzip" in self.headers.get("Accept-Encoding", ""):
             body = gzipped if gzipped is not None else gzip.compress(body, 1)  # fast: the Pi has little CPU
             encoding = "gzip"
+        self._sent = len(body)
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -528,6 +530,16 @@ class Handler(BaseHTTPRequestHandler):
         self._dispatch("DELETE")
 
     def _dispatch(self, method: str) -> None:
+        started = time.time()
+        try:
+            self._dispatch_request(method)
+        finally:  # a slow page is easier to fix when the log says which request and how big
+            took = time.time() - started
+            if took > SLOW_REQUEST:
+                log.info("Slow request: %s %s took %.1f s (answer %d KB)", method, self.path.split("?", 1)[0],
+                         took, getattr(self, "_sent", 0) // 1024)
+
+    def _dispatch_request(self, method: str) -> None:
         path = self.path.split("?", 1)[0]
         try:
             if method == "GET" and path in STATIC_FILES:
@@ -639,7 +651,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._admin(method, pid, sub, sub_action)
 
         if method == "GET" and action == "":
+            built = time.time()
             view = app.profile_view(pid)
+            if time.time() - built > SLOW_REQUEST / 2:
+                log.info("Profile %s: %d films gathered in %.1f s", pid, len(view["films"]), time.time() - built)
             if by_admin:
                 view["by_admin"] = True  # an admin looking at someone else's profile
             return self._json(view)
