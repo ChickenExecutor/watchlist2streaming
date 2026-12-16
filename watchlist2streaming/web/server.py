@@ -236,9 +236,11 @@ class App:
 
     def profile_view(self, profile_id: str) -> dict:
         profile = self.store.get(profile_id)
+        marks = [("start", time.time())]
         settings = profile.settings()
         results = profile.results()
         stored = results.get("films") or {}
+        marks.append(("results", time.time()))
         groups: dict[str, str] = {}
         for availability in stored.values():
             for offer in (availability or {}).get("offers") or []:
@@ -246,11 +248,13 @@ class App:
         for name in settings.subscriptions:
             groups[name] = group_provider(name)
         ratings = self.jobs.ratings if wants_ratings(settings) else None
+        marks.append(("groups", time.time()))
         by_list = profile.entries_by_list()
         on_lists: dict[str, list[str]] = {}
         for list_id, list_entries in by_list.items():
             for e in list_entries:
                 on_lists.setdefault(e.key, []).append(list_id)
+        marks.append(("lists", time.time()))
         films = []
         for e in profile.entries():
             availability = stored.get(e.key)
@@ -268,6 +272,10 @@ class App:
                     "lists": on_lists.get(e.key, []),
                 }
             )
+        marks.append(("films", time.time()))
+        if marks[-1][1] - marks[0][1] > SLOW_REQUEST / 2:
+            log.info("Profile %s took %s", profile_id, ", ".join(
+                f"{name} {end - begin:.1f} s" for (_, begin), (name, end) in zip(marks, marks[1:])))
         return {
             "id": profile.id,
             "name": profile.name,

@@ -53,6 +53,10 @@ class Offer:
         return f"{self.price:.2f} {symbol}".replace(".", ",")
 
 
+_OFFER_FIELDS = ("provider", "type", "price", "currency", "url", "logo", "quality", "audio", "subtitles", "check")
+_AVAILABILITY_FIELDS = ("title", "year", "poster", "link", "error", "ref", "runtime", "kind")
+
+
 @dataclass
 class Availability:
     """What a backend found for one watchlist entry."""
@@ -73,9 +77,15 @@ class Availability:
 
     def to_compact_dict(self) -> dict:
         """Like `to_dict` without empty values: much smaller when thousands of films are stored and sent."""
-        data = {k: v for k, v in asdict(self).items() if v not in (None, [], "")}
-        data["offers"] = [{k: v for k, v in o.items() if v not in (None, [], "")} for o in data.get("offers", [])]
-        data["found"] = self.found
+        data: dict = {"found": self.found}
+        for name in _AVAILABILITY_FIELDS:
+            value = getattr(self, name)
+            if value not in (None, ""):
+                data[name] = value
+        data["offers"] = [
+            {name: value for name in _OFFER_FIELDS if (value := getattr(o, name)) not in (None, [], "")}
+            for o in self.offers
+        ]
         return data
 
     @classmethod

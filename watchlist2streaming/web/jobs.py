@@ -353,16 +353,22 @@ class JobRunner:
         def progress(done: int, total: int, _entry) -> None:
             self._set(profile_id, done=done, total=total)
 
+        marks = [("start", time.time())]
         results = lookup_all(
             entries, backend, self.cache, refresh=force, max_workers=self.max_workers, progress=progress
         )
+        marks.append(("lookups", time.time()))
         if not self.store.exists(profile_id):  # deleted while it was being looked up
             self.forget(profile_id)
             return
         if self.youtube is not None:
             results = self.youtube.apply(
                 entries, results, self._country_titles(used, settings.language, entries, country), country)
+        marks.append(("youtube", time.time()))
         profile.save_results(used, getattr(backend, "language", ""), results, country)
+        marks.append(("saving", time.time()))
+        log.info("Refresh of %s, %d films: %s", profile_id, len(entries), ", ".join(
+            f"{name} {end - begin:.1f} s" for (_, begin), (name, end) in zip(marks, marks[1:])))
 
         if self.ratings is not None and wants_ratings(settings):
             self._set(profile_id, phase="ratings", done=0, total=0)

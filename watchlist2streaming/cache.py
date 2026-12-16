@@ -51,7 +51,7 @@ class AvailabilityCache:
     def set(self, key: str, value: Availability, stamp: float | None = None) -> None:
         """Store a result. `stamp` backdates it, e.g. for offers copied from an older lookup."""
         with self._lock:
-            self._data[key] = {"t": time.time() if stamp is None else stamp, "data": value.to_dict()}
+            self._data[key] = {"t": time.time() if stamp is None else stamp, "data": value.to_compact_dict()}
 
     def save(self) -> None:
         with self._save_lock:  # two refreshes may save at once: one temp file at a time

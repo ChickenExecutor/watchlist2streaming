@@ -1335,3 +1335,13 @@ def test_admins_can_open_every_profile(tmp_path):
         assert nobody.get(base + "/api/profiles/ben").status_code == 403
     finally:
         server.shutdown()
+
+
+def test_compact_availability_roundtrips():
+    offer = Offer("Netflix", "flatrate", url="https://n/x", audio=["de"], check="tmdb_only")
+    full = Availability(found=True, title="Heat", year=1995, poster="p", link="l", offers=[offer, Offer("MUBI", "rent", 3.5)],
+                        ref="r", runtime=170, kind="movie")
+    compact = full.to_compact_dict()
+    assert "error" not in compact and "price" not in compact["offers"][0]
+    assert Availability.from_dict(compact) == full  # nothing lost
+    assert Availability.from_dict(Availability(found=False).to_compact_dict()) == Availability(found=False)
