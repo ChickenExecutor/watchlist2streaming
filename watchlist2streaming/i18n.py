@@ -365,6 +365,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "check_note": "Shows where it streams in your country. Nothing from this search is saved.",
         "check_none": "Nothing found.",
         "check_series": "Series",
+        "viewing_as_admin": "You are looking at {name}'s profile as an admin.",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -706,6 +707,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "check_note": "Zeigt, wo es in deinem Land läuft. Nichts aus dieser Suche wird gespeichert.",
         "check_none": "Nichts gefunden.",
         "check_series": "Serie",
+        "viewing_as_admin": "Du siehst das Profil von {name} als Admin.",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

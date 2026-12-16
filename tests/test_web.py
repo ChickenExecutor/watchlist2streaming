@@ -306,7 +306,7 @@ def test_profile_passwords_lock_profiles(web, monkeypatch):
     assert other.post(url + "/unlock", json={"password": "ben-pw"}).status_code == 403
     assert other.post(url + "/unlock", json={"password": "anna-pw"}).status_code == 200
     assert other.get(url).status_code == 200
-    assert other.get(base + "/api/profiles/ben").status_code == 403  # Anna's login doesn't open Ben
+    assert other.get(base + "/api/profiles/ben").status_code == 200  # Anna is an admin: she opens every profile
 
     # forged cookie
     forged = new_session()
@@ -449,7 +449,7 @@ def test_movie_night(tmp_path, monkeypatch):
 
         # joining needs the right code, and only your own (unlocked) profile
         assert ben.post(b_url + "/night", json={"code": "ZZZZ"}).status_code == 400
-        assert anna.post(b_url + "/night", json={"code": code}).status_code == 403
+        assert cleo.post(b_url + "/night", json={"code": code}).status_code == 403
         joined = ben.post(b_url + "/night", json={"code": code.lower()}).json()
         assert joined["total"] == 7 and not joined["started"]  # Heat added from Ben's list
         assert [p["name"] for p in joined["participants"]] == ["Anna", "Ben"]
@@ -652,8 +652,8 @@ def test_admin_manages_profiles(tmp_path):
         assert ben.post(b_url + "/admin/cleo/delete").status_code == 403
         assert ben.get(a_url + "/admin").status_code == 403  # Anna's profile is locked for Ben
 
-        # the admin can't open other profiles
-        assert admin.get(b_url).status_code == 403
+        # the admin opens other profiles without their password
+        assert admin.get(b_url).json()["by_admin"] is True
 
         # new password: Ben is logged out everywhere and needs the new one
         assert admin.post(a_url + "/admin/ben/password", json={"new": "ab"}).status_code == 400
@@ -1309,3 +1309,29 @@ def test_backends_search_films_and_series():
     show = tmdb.search_titles("bear")[0]
     assert (show.title, show.year, show.kind, show.runtime) == ("The Bear", 2022, "show", 30)
     assert [o.provider for o in show.offers] == ["Disney Plus"]
+
+
+def test_admins_can_open_every_profile(tmp_path):
+    server, anna, base = start(tmp_path)
+    ben, cleo, nobody = requests.Session(), requests.Session(), requests.Session()
+    for s in (ben, cleo, nobody):
+        s.trust_env = False
+    try:
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})  # the first one is admin
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        cleo.post(base + "/api/profiles", json={"name": "Cleo", "password": "cleo-pw"})
+        assert anna.get(base + "/api/profiles/anna").json()["is_admin"]
+        assert not ben.get(base + "/api/profiles/ben").json()["is_admin"]
+
+        # the admin opens Ben's profile without his password, and is told so
+        seen = anna.get(base + "/api/profiles/ben")
+        assert seen.status_code == 200 and seen.json()["by_admin"] is True
+        assert "by_admin" not in ben.get(base + "/api/profiles/ben").json()
+        assert anna.put(base + "/api/profiles/ben/settings", json={"country": "AT"}).status_code == 200
+        assert ben.get(base + "/api/profiles/ben").json()["settings"]["country"] == "AT"
+
+        # nobody else can: another member, or someone with no login at all
+        assert ben.get(base + "/api/profiles/cleo").status_code == 403
+        assert nobody.get(base + "/api/profiles/ben").status_code == 403
+    finally:
+        server.shutdown()

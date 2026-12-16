@@ -292,5 +292,6 @@
 "check_note": "Montre où le voir dans votre pays. Rien de cette recherche n'est enregistré.",
 "check_none": "Rien trouvé.",
 "check_series": "Série",
+"viewing_as_admin": "Vous consultez le profil de {name} en tant qu'admin.",
 "date_format": "%d/%m/%Y %H:%M"
 }

@@ -608,7 +608,8 @@ function render() {
     metric(t("metric_mine"), subs.size ? mine : "–"),
     metric(t("metric_shown"), visible.length));
 
-  const body = [header, h("div", { id: "status", class: "status" })];
+  const body = [header, h("div", { id: "status", class: "status" }),
+    p.by_admin ? h("p", { class: "note" }, "🛡️ " + t("viewing_as_admin", { name: p.name })) : null];
   if (!p.films.length) {
     body.push(h("div", { class: "empty-state" }, t("get_started_lite"),
       h("p", {}, h("button", { class: "primary", onclick: openSettings }, "⚙️ " + t("settings")))));

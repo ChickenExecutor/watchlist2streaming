@@ -292,5 +292,6 @@
 "check_note": "Toont waar het te zien is in jouw land. Niets van deze zoekopdracht wordt opgeslagen.",
 "check_none": "Niets gevonden.",
 "check_series": "Serie",
+"viewing_as_admin": "Je bekijkt het profiel van {name} als beheerder.",
 "date_format": "%d-%m-%Y %H:%M"
 }

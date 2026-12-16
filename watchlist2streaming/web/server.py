@@ -205,6 +205,18 @@ class App:
         value = self._cookie_value(cookie_header, self.profile_cookie_name(profile.id))
         return hmac.compare_digest(value, self.profile_token(profile))
 
+    def opened_by_admin(self, profile: Profile, cookie_header: str | None) -> bool:
+        """True if an admin is logged in on this browser: admins may open every profile.
+
+        Only an admin who has a password counts, and only with a valid cookie of their own.
+        """
+        for other in self.store.all():
+            if other.id != profile.id and other.has_password() and self.store.is_admin(other.id):
+                value = self._cookie_value(cookie_header, self.profile_cookie_name(other.id))
+                if hmac.compare_digest(value, self.profile_token(other)):
+                    return True
+        return False
+
     def check_password(self, password: str) -> bool:
         return bool(self.password) and hmac.compare_digest(password.encode(), self.password.encode())
 
@@ -589,8 +601,12 @@ class Handler(BaseHTTPRequestHandler):
             cookie = self._cookie(cookie_name, app.profile_token(profile), PROFILE_COOKIE_DAYS * 86400)
             return self._json({"ok": True}, headers={"Set-Cookie": cookie})
 
-        if not app.profile_unlocked(profile, self.headers.get("Cookie")):
-            return self._error(403, "Profile locked", locked=True)
+        cookie_header = self.headers.get("Cookie")
+        by_admin = False
+        if not app.profile_unlocked(profile, cookie_header):
+            by_admin = app.opened_by_admin(profile, cookie_header)
+            if not by_admin:
+                return self._error(403, "Profile locked", locked=True)
 
         if method == "POST" and action == "/delete":
             if profile.has_password():
@@ -623,7 +639,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._admin(method, pid, sub, sub_action)
 
         if method == "GET" and action == "":
-            return self._json(app.profile_view(pid))
+            view = app.profile_view(pid)
+            if by_admin:
+                view["by_admin"] = True  # an admin looking at someone else's profile
+            return self._json(view)
         if method == "GET" and action == "/check":
             return self._check(profile, self.path.split("?", 1)[1] if "?" in self.path else "")
         if method == "GET" and action == "/go":
