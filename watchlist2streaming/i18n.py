@@ -360,6 +360,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "any_language": "Any language",
         "languages_title": "Languages shown",
         "languages_help": "Audio and subtitle languages to show on films and in the audio filter. None chosen = all.",
+        "check_title": "Check a title",
+        "check_placeholder": "Film or series title…",
+        "check_note": "Shows where it streams in your country. Nothing from this search is saved.",
+        "check_none": "Nothing found.",
+        "check_series": "Series",
         "date_format": "%Y-%m-%d %H:%M",
     },
     "de": {
@@ -696,6 +701,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "any_language": "Jede Sprache",
         "languages_title": "Angezeigte Sprachen",
         "languages_help": "Ton- und Untertitelsprachen, die bei Filmen und im Ton-Filter erscheinen. Keine gewählt = alle.",
+        "check_title": "Titel prüfen",
+        "check_placeholder": "Film- oder Serientitel…",
+        "check_note": "Zeigt, wo es in deinem Land läuft. Nichts aus dieser Suche wird gespeichert.",
+        "check_none": "Nichts gefunden.",
+        "check_series": "Serie",
         "date_format": "%d.%m.%Y %H:%M",
     },
 }

@@ -287,5 +287,10 @@
 "any_language": "Elke taal",
 "languages_title": "Getoonde talen",
 "languages_help": "Audio- en ondertiteltalen die bij films en in het audiofilter staan. Geen gekozen = alle.",
+"check_title": "Titel opzoeken",
+"check_placeholder": "Titel van film of serie…",
+"check_note": "Toont waar het te zien is in jouw land. Niets van deze zoekopdracht wordt opgeslagen.",
+"check_none": "Niets gevonden.",
+"check_series": "Serie",
 "date_format": "%d-%m-%Y %H:%M"
 }

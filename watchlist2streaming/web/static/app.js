@@ -665,7 +665,8 @@ function searchBar() {
       }
     },
   }, (on ? "▶️" : "⏸️") + " YouTube");
-  return h("div", { class: "searchbar" }, input, youtube,
+  const check = h("button", { title: t("check_title"), "aria-label": t("check_title"), onclick: openCheck }, "🔎");
+  return h("div", { class: "searchbar" }, input, check, youtube,
     h("button", { onclick: () => { state.showFilters = !state.showFilters; render(); } },
       t("filters_button") + (active ? ` (${active})` : "")));
 }
@@ -1611,6 +1612,43 @@ function askSubscriptions() {
     if (state.profile === p) render();
   }, { once: true });
   dialog.showModal();
+}
+
+/** A one-off look at where a film or series streams. Kept in memory only: nothing is saved. */
+function openCheck() {
+  const dialog = document.getElementById("dialog");
+  const input = h("input", { type: "search", placeholder: t("check_placeholder"), "aria-label": t("check_title"), autofocus: true });
+  const out = h("div", { class: "check-results" });
+  const subs = mySubs();
+  const search = async () => {
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    out.replaceChildren(h("p", { class: "note" }, "…"));
+    try {
+      const { results } = await api("GET", `/profiles/${state.profile.id}/check?q=${encodeURIComponent(q)}`);
+      out.replaceChildren(...(results.length ? results.map((r) => {
+        const film = { key: "", name: r.name, year: r.year, availability: r.availability, country: myCountry() };
+        const offers = r.availability.offers || [];
+        return resultRow(film, subs, [
+          r.kind === "show" ? h("div", { class: "caption" }, "📺 " + t("check_series")) : null,
+          offers.length ? null : h("div", { class: "caption" }, t("not_available", { country: countryName(myCountry()) })),
+        ]);
+      }) : [h("p", { class: "note" }, t("check_none"))]));
+    } catch (e) {
+      out.replaceChildren(h("p", { class: "note" }, e.message));
+    }
+  };
+  dialog.replaceChildren(h("div", {},
+    h("div", { class: "dialog-head" }, h("h2", {}, "🔎 " + t("check_title")),
+      h("button", { onclick: () => dialog.close(), "aria-label": t("close") }, "✕")),
+    h("div", { class: "dialog-body" },
+      h("form", { class: "searchbar", onsubmit: (e) => { e.preventDefault(); search(); } },
+        input, h("button", { type: "submit", "aria-label": t("check_title") }, "🔎")),
+      h("p", { class: "note" }, t("check_note")),
+      out)));
+  dialog.addEventListener("close", () => dialog.replaceChildren(), { once: true });
+  dialog.showModal();
+  input.focus();
 }
 
 function openSettings() {

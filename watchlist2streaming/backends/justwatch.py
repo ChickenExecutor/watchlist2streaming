@@ -8,6 +8,7 @@ the app to the TMDB backend.
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 
 import requests
 
@@ -113,6 +114,7 @@ class JustWatchBackend:
         self.country = country
         self.language = language
         self.session = session or new_session()
+        self._kinds = ["MOVIE"]  # object types a search asks for
         self._languages_broken = False  # set when JustWatch refuses the language fields
         self._localize_broken = False  # set when JustWatch refuses the title-only query
 
@@ -134,7 +136,7 @@ class JustWatchBackend:
             "operationName": "GetSearchTitles",
             "query": query,
             "variables": {
-                "searchTitlesFilter": {"searchQuery": title, "objectTypes": ["MOVIE"]},
+                "searchTitlesFilter": {"searchQuery": title, "objectTypes": self._kinds},
                 "country": self.country,
                 "language": language,
                 "first": 8,
@@ -159,7 +161,7 @@ class JustWatchBackend:
         candidates = []
         for i, edge in enumerate(edges):
             node = edge.get("node") or {}
-            if node.get("objectType") not in (None, "MOVIE"):
+            if node.get("objectType") not in (None, *self._kinds):
                 continue
             content = node.get("content") or {}
             candidates.append(
@@ -176,7 +178,15 @@ class JustWatchBackend:
         best = pick_best(self._search(title), title, year)
         if best is None:
             return Availability.not_found()
-        node = best.payload
+        return self._availability(best.payload)
+
+    def search_titles(self, title: str) -> list[Availability]:
+        """Films and series matching a search, best first (for a one-off check; nothing is cached)."""
+        self._kinds = ["MOVIE", "SHOW"]
+        return [replace(self._availability(c.payload), kind="show" if c.payload.get("objectType") == "SHOW" else "movie")
+                for c in self._search(title)[:6]]
+
+    def _availability(self, node: dict) -> Availability:
         content = node.get("content") or {}
 
         offers: list[Offer] = []

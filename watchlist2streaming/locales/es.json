@@ -287,5 +287,10 @@
 "any_language": "Cualquier idioma",
 "languages_title": "Idiomas mostrados",
 "languages_help": "Idiomas de audio y subtítulos que se muestran en las películas y en el filtro de audio. Ninguno = todos.",
+"check_title": "Comprobar un título",
+"check_placeholder": "Título de película o serie…",
+"check_note": "Muestra dónde verla en tu país. Nada de esta búsqueda se guarda.",
+"check_none": "No se encontró nada.",
+"check_series": "Serie",
 "date_format": "%d/%m/%Y %H:%M"
 }

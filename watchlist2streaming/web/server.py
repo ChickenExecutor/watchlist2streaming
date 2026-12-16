@@ -464,6 +464,19 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Request too large")
         return self.rfile.read(length) if length else b""
 
+    def _check(self, profile: Profile, query: str) -> None:
+        """Where a film or series streams. A one-off look: nothing is saved or cached."""
+        q = {k: v[0] for k, v in parse_qs(query).items()}
+        text = " ".join(q.get("q", "").split())[:120]
+        if len(text) < 2:
+            return self._error(400, "Type at least two letters")
+        try:
+            found = self.app.jobs.check_title(profile, text, q.get("country", "").upper() or None)
+        except ProfileError as exc:
+            return self._error(502, str(exc))
+        results = [{"name": a.title or text, "year": a.year, "kind": a.kind, "availability": a.to_dict()} for a in found]
+        self._json({"results": results}, headers={"Cache-Control": "no-store"})
+
     def _go(self, query: str) -> None:
         """Send the browser to a streaming service's page for a film."""
         q = {k: v[0] for k, v in parse_qs(query).items()}
@@ -611,6 +624,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if method == "GET" and action == "":
             return self._json(app.profile_view(pid))
+        if method == "GET" and action == "/check":
+            return self._check(profile, self.path.split("?", 1)[1] if "?" in self.path else "")
         if method == "GET" and action == "/go":
             return self._go(self.path.split("?", 1)[1] if "?" in self.path else "")
         if method == "POST" and action == "/fake":

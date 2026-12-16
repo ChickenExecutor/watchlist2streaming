@@ -115,6 +115,33 @@ class TMDBBackend:
             runtime=details.get("runtime") or None,
         )
 
+    def search_titles(self, title: str) -> list[Availability]:
+        """Films and series matching a search, best first (for a one-off check; nothing is cached)."""
+        data = self._get("/search/multi", query=title, language=self.language, include_adult="false")
+        hits = [r for r in data.get("results") or [] if r.get("media_type") in ("movie", "tv")][:5]
+        found = []
+        for hit in hits:
+            movie = hit["media_type"] == "movie"
+            details = self._get(f"/{hit['media_type']}/{hit['id']}", language=self.language,
+                                append_to_response="watch/providers")
+            region = ((details.get("watch/providers") or {}).get("results") or {}).get(self.country) or {}
+            offers = [
+                Offer(provider=p.get("provider_name", "?"), type=offer_type,
+                      logo=f"{IMAGES}/w92{p['logo_path']}" if p.get("logo_path") else None, url=region.get("link"))
+                for offer_type in TMDB_TYPES for p in region.get(offer_type) or []
+            ]
+            poster = details.get("poster_path") or hit.get("poster_path")
+            runtime = details.get("runtime") if movie else (details.get("episode_run_time") or [None])[0]
+            found.append(Availability(
+                found=True,
+                title=details.get("title") if movie else details.get("name"),
+                year=_year(details.get("release_date") if movie else details.get("first_air_date")),
+                poster=f"{IMAGES}/w342{poster}" if poster else None,
+                link=region.get("link") or f"https://www.themoviedb.org/{hit['media_type']}/{hit['id']}",
+                offers=dedupe_offers(offers), runtime=runtime or None, kind="movie" if movie else "show",
+            ))
+        return found
+
     def localize(self, ref: str) -> dict:
         details = self._get(f"/movie/{int(ref)}", language=self.language)
         poster = details.get("poster_path")

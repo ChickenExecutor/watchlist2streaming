@@ -22,7 +22,7 @@ from ..cache import AvailabilityCache
 from ..countries import COUNTRIES, DEFAULT_COUNTRY, country_language
 from ..ratings import RatingCache, fetch_ratings, film_url
 from ..grouping import subscribed
-from ..models import canonical_provider
+from ..models import Availability, canonical_provider
 from ..service import lookup_all
 from .store import Profile, ProfileError, ProfileStore
 
@@ -381,6 +381,32 @@ class JobRunner:
             finished_at=datetime.now().isoformat(timespec="seconds"),
         )
 
+
+    def check_title(self, profile: Profile, query: str, country: str | None = None) -> list[Availability]:
+        """Where a film or series streams, for a quick look: nothing is stored or cached.
+
+        Asks the profile's data source, then the other one if that fails or finds nothing.
+        """
+        settings = profile.settings()
+        country = country if country in COUNTRIES else profile_country(settings)
+        order = ["tmdb", "justwatch"] if settings.backend == "tmdb" else ["justwatch", "tmdb"]
+        error: Exception | None = None
+        for backend_id in order:
+            if backend_id == "tmdb" and not self.tmdb_key:
+                continue
+            try:
+                backend = self.make_backend(backend_id, tmdb_key=self.tmdb_key, country=country,
+                                            language=settings.language, crosscheck=False)
+                found = backend.search_titles(query)
+            except Exception as exc:  # e.g. one source is down: try the other
+                log.warning("Title check with %s failed: %s", backend_id, exc)
+                error = exc
+                continue
+            if found:
+                return found
+        if error is not None:
+            raise ProfileError("The data sources are not answering right now.") from error
+        return []
 
     def direct_link(self, title: str, year: int | None, provider: str, offer_type: str, country: str) -> str | None:
         """The service's own page for a film (JustWatch knows it; TMDB does not), or JustWatch's page as fallback."""

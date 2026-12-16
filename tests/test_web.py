@@ -1248,3 +1248,64 @@ def test_shown_languages_setting(web):
     done = session.put(url + "/settings", json={"shown_languages": ["en", " de ", "en", ""]}).json()
     assert done["shown_languages"] == ["de", "en"]
     assert session.get(url).json()["settings"]["shown_languages"] == ["de", "en"]
+
+
+def test_check_a_title_saves_nothing(tmp_path):
+    class Searching(FakeBackend):
+        def search_titles(self, title):
+            return [Availability(found=True, title=title.title(), year=2020, kind="show", offers=[Offer("Netflix", "flatrate")])]
+
+    server, session, base = start(tmp_path, backend=Searching)
+    try:
+        session.post(base + "/api/profiles", json={"name": "Anna", "password": "pw1234"})
+        url = base + "/api/profiles/anna"
+        before = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file())
+        found = session.get(url + "/check", params={"q": "  the   bear "}).json()["results"]
+        assert found[0]["name"] == "The Bear" and found[0]["kind"] == "show"
+        assert found[0]["availability"]["offers"][0]["provider"] == "Netflix"
+        assert session.get(url + "/check", params={"q": "x"}).status_code == 400
+        after = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*") if p.is_file())
+        assert before == after  # no cache, results or list files appeared
+        assert session.get(url).json()["films"] == []
+    finally:
+        server.shutdown()
+
+
+def test_backends_search_films_and_series():
+    import watchlist2streaming.backends.justwatch as jw
+    from watchlist2streaming.backends.tmdb import TMDBBackend
+
+    nodes = [{"objectType": "SHOW", "id": "s1", "content": {"title": "The Bear", "originalReleaseYear": 2022},
+              "offers": [{"monetizationType": "FLATRATE", "package": {"clearName": "Disney Plus"}}]},
+             {"objectType": "MOVIE", "id": "m1", "content": {"title": "Bear", "originalReleaseYear": 2010}, "offers": []}]
+    seen = {}
+
+    class Answer:
+        def json(self):
+            return {"data": {"popularTitles": {"edges": [{"node": n} for n in nodes]}}}
+
+    def fake(session, method, url, **kw):
+        seen["kinds"] = kw["json"]["variables"]["searchTitlesFilter"]["objectTypes"]
+        return Answer()
+
+    original, jw.request_with_retry = jw.request_with_retry, fake
+    try:
+        found = jw.JustWatchBackend(country="DE", language="en").search_titles("bear")
+    finally:
+        jw.request_with_retry = original
+    assert seen["kinds"] == ["MOVIE", "SHOW"]
+    assert [(a.title, a.kind) for a in found] == [("The Bear", "show"), ("Bear", "movie")]
+
+    tmdb = TMDBBackend("key", country="DE")
+
+    def get(path, **params):
+        if path == "/search/multi":
+            return {"results": [{"media_type": "person", "id": 1}, {"media_type": "tv", "id": 7}]}
+        assert path == "/tv/7"
+        return {"name": "The Bear", "first_air_date": "2022-06-23", "poster_path": "/p.jpg", "episode_run_time": [30],
+                "watch/providers": {"results": {"DE": {"link": "https://tmdb/x", "flatrate": [{"provider_name": "Disney Plus"}]}}}}
+
+    tmdb._get = get
+    show = tmdb.search_titles("bear")[0]
+    assert (show.title, show.year, show.kind, show.runtime) == ("The Bear", 2022, "show", 30)
+    assert [o.provider for o in show.offers] == ["Disney Plus"]

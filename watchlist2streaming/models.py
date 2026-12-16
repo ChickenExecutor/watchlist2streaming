@@ -66,6 +66,7 @@ class Availability:
     error: str | None = None
     ref: str | None = None  # the data source's own id for the film, to fetch other languages
     runtime: int | None = None  # minutes, if the data source knows
+    kind: str | None = None  # "movie" / "show" (only set by title searches)
 
     def to_dict(self) -> dict:
         return asdict(self)
