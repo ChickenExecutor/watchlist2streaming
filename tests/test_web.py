@@ -1396,3 +1396,38 @@ def test_genres_from_both_sources():
     found = tmdb.lookup("Die Hard", 1988)
     assert found.genres == ["thriller", "action", "christmas"]  # the keyword, not the title, says Christmas
     assert Availability.from_dict(found.to_compact_dict()).genres == found.genres
+
+
+class GenreBackend(MixedBackend):
+    GENRES = {"Se7en": ["thriller", "mystery"], "Heat": ["thriller", "action"], "Gone Girl": ["drama", "thriller"]}
+
+    def lookup(self, title, year):
+        found = super().lookup(title, year)
+        found.genres = self.GENRES.get(title, [])
+        return found
+
+
+def test_movie_night_can_be_limited_to_genres(tmp_path):
+    server, anna, base = start(tmp_path, backend=GenreBackend)
+    ben = requests.Session()
+    ben.trust_env = False
+    try:
+        a_url, b_url = base + "/api/profiles/anna", base + "/api/profiles/ben"
+        anna.post(base + "/api/profiles", json={"name": "Anna", "password": "anna-pw"})
+        ben.post(base + "/api/profiles", json={"name": "Ben", "password": "ben-pw"})
+        anna.post(a_url + "/watchlist", data=SAMPLE_CSV.read_bytes())
+        wait_idle(anna, a_url)
+        code = anna.post(a_url + "/night", json={}).json()["code"]
+        opts = a_url + f"/night/{code}/options"
+        ben.post(b_url + "/night", json={"code": code})
+        lobby = anna.get(a_url + f"/night/{code}").json()["lobby"]
+        assert lobby["genres"] == [] and {"thriller", "drama", "mystery"} <= set(lobby["genres_available"])
+        everything = anna.get(a_url + f"/night/{code}").json()["total"]
+
+        view = anna.post(opts, json={"genres": ["drama", "nonsense"]}).json()  # unknown keys are dropped
+        assert view["lobby"]["genres"] == ["drama"] and view["total"] == 1  # Gone Girl only
+        assert anna.post(opts, json={"genres": ["drama", "mystery"]}).json()["total"] == 2  # any of them
+        assert ben.post(b_url + f"/night/{code}/options", json={"genres": []}).status_code == 400  # host only
+        assert anna.post(opts, json={"genres": []}).json()["total"] == everything
+    finally:
+        server.shutdown()

@@ -1460,6 +1460,15 @@ function nightLobby() {
     lobby.youtube_on ? flag("youtube", "⚠️ " + t("night_opt_youtube")) : null,
     flag("rent_buy", t("night_opt_rent_buy")),
     lobby.people.length > 1 ? flag("shared", "🤝 " + t("night_opt_shared")) : null,
+    lobby.genres_available?.length ? h("div", {},
+      h("label", { class: "title" }, t("genres") + (lobby.genres.length ? "" : ` (${t("any_genre")})`)),
+      h("div", { class: "chips" }, lobby.genres_available.map((g) => {
+        const on = lobby.genres.includes(g);
+        return h("button", {
+          class: "chip-toggle" + (on ? " on" : ""), disabled: !host,
+          onclick: () => nightOption({ genres: on ? lobby.genres.filter((x) => x !== g) : [...lobby.genres, g] }),
+        }, (GENRE_ICONS[g] || "") + t("genre_" + g));
+      }))) : null,
     lobby.country ? h("p", { class: "note" }, "📍 " + t("night_country", { country: countryName(lobby.country) })) : null,
     h("p", { class: "lobby-count" }, t("night_deck_count", { count: v.total })),
     host ? h("button", { class: "primary", disabled: !v.total, onclick: nightStart }, t("night_begin")) : null);

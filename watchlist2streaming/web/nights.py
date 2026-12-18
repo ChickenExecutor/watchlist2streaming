@@ -28,7 +28,7 @@ from typing import Callable
 
 from ..countries import COUNTRIES, DEFAULT_COUNTRY
 from ..grouping import group_provider, subscribed
-from ..models import WatchlistEntry
+from ..models import GENRES, WatchlistEntry
 from ..ratings import RatingCache, film_url
 from .store import ProfileError, ProfileStore
 
@@ -142,6 +142,7 @@ class NightStore:
         options.setdefault("rent_buy", False)
         options.setdefault("youtube", True)
         options.setdefault("shared", False)
+        options.setdefault("genres", [])  # only films of any of these genres; none = every genre
         options.setdefault("people", {})
         return options
 
@@ -171,7 +172,7 @@ class NightStore:
                 "participants": [profile_id],
                 "answers": {profile_id: []},
                 "started": None,
-                "options": {"free": True, "rent_buy": False, "youtube": True, "shared": False, "people": {}},
+                "options": {"free": True, "rent_buy": False, "youtube": True, "shared": False, "genres": [], "people": {}},
             }
             self._save()
         return self.view(code, profile_id)
@@ -211,7 +212,7 @@ class NightStore:
     def set_options(self, code: str, profile_id: str, changes: dict) -> dict:
         """The host changes what goes into the deck (only in the lobby).
 
-        ``changes`` may hold ``free``, ``youtube``, ``rent_buy`` and ``shared`` (bool), and ``person``
+        ``changes`` may hold ``free``, ``youtube``, ``rent_buy`` and ``shared`` (bool), ``genres`` (keys), and ``person``
         (a participant's profile id) with ``lists`` (list ids) and/or
         ``services`` (names from that participant's subscriptions).
         """
@@ -221,6 +222,8 @@ class NightStore:
             for flag in ("free", "youtube", "rent_buy", "shared"):
                 if flag in changes:
                     options[flag] = bool(changes[flag])
+            if "genres" in changes:
+                options["genres"] = [g for g in GENRES if g in set(map(str, changes["genres"] or []))]
             person = changes.get("person")
             if person is not None:
                 if person not in night["participants"]:
@@ -409,8 +412,8 @@ class NightStore:
         profiles = self._profiles(night)
         options = self._options(night)
         choices = {p.id: self._choice(night, p) for p in profiles}
-        stamp = (json.dumps([options["free"], options["youtube"], options["rent_buy"], options["shared"], choices,
-                             self._country(night)],
+        stamp = (json.dumps([options["free"], options["youtube"], options["rent_buy"], options["shared"], options["genres"],
+                             choices, self._country(night)],
                             sort_keys=True),) + tuple(
             (p.id, _mtime(p.results_path), _mtime(p.watchlist_path), _mtime(p.settings_path), _mtime(p.lists_path))
             for p in profiles
@@ -433,6 +436,7 @@ class NightStore:
             return (kind in FREE_TYPES and options["free"]) or (kind in PAID_TYPES and options["rent_buy"])
 
         country = self._country(night)
+        genres = set(options["genres"])
         films: dict[str, dict] = {}
         owners: dict[str, set[str]] = {}  # film -> profiles that have it on a chosen list
         for profile in profiles:
@@ -454,6 +458,8 @@ class NightStore:
                     seen.add(entry.key)
                     availability = stored.get(entry.key)
                     if not availability or not any(counts(o) for o in availability.get("offers") or []):
+                        continue
+                    if genres and not genres.intersection(availability.get("genres") or ()):
                         continue
                     film = films.get(entry.key)
                     if film is None:
@@ -493,7 +499,10 @@ class NightStore:
         options = self._options(night)
         people = []
         any_service = True
+        present: set[str] = set()  # genres some film of the participants has
         for profile in self._profiles(night):
+            for availability in (profile.results().get("films") or {}).values():
+                present.update((availability or {}).get("genres") or ())
             lists, services = self._choice(night, profile)
             any_service = any_service and not services
             people.append({
@@ -504,6 +513,7 @@ class NightStore:
             })
         return {"free": options["free"], "youtube": options["youtube"], "youtube_on": self.youtube_on(),
                 "rent_buy": options["rent_buy"], "shared": options["shared"], "country": self._country(night),
+                "genres": options["genres"], "genres_available": [g for g in GENRES if g in present or g in options["genres"]],
                 "any_service": any_service, "people": people}
 
     def _votes(self, night: dict) -> dict[str, list[str]]:
