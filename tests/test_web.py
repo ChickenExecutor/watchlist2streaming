@@ -1159,6 +1159,7 @@ def test_justwatch_audio_and_subtitle_languages_with_fallback():
         return Answer({"data": {"popularTitles": {"edges": [{"node": node}]}}})
 
     import watchlist2streaming.backends.justwatch as jw
+    jw._BROKEN.clear()
     original = jw.request_with_retry
     jw.request_with_retry = fake
     try:
@@ -1219,6 +1220,7 @@ def test_justwatch_language_fields_refused_with_http_error():
             raise requests.HTTPError("400 Client Error")
         return Answer()
 
+    jw._BROKEN.clear()
     original, jw.request_with_retry = jw.request_with_retry, fake
     try:
         backend = jw.JustWatchBackend(country="DE", language="en")
@@ -1230,6 +1232,7 @@ def test_justwatch_language_fields_refused_with_http_error():
 
         def down(session, method, url, **kw):  # a real outage (403): the error is raised, languages stay on
             raise requests.HTTPError("403 Forbidden")
+        jw._BROKEN.clear()
         jw.request_with_retry = down
         other = jw.JustWatchBackend(country="DE", language="en")
         try:
@@ -1237,7 +1240,7 @@ def test_justwatch_language_fields_refused_with_http_error():
             raise AssertionError("expected an error")
         except requests.HTTPError:
             pass
-        assert not other._languages_broken
+        assert not jw._BROKEN  # an outage is not a refused field
     finally:
         jw.request_with_retry = original
 
@@ -1370,3 +1373,26 @@ def test_profile_page_is_rebuilt_only_when_something_changed(tmp_path):
         assert len(built) > before
     finally:
         server.shutdown()
+
+
+def test_genres_from_both_sources():
+    from watchlist2streaming.backends.tmdb import TMDBBackend
+    from watchlist2streaming.models import genres_from_justwatch, with_christmas
+
+    # JustWatch: short names; "thriller" brings "mystery" along; unknown ones (sport, reality) are ignored
+    assert genres_from_justwatch([{"shortName": "trl"}, {"shortName": "cmy"}, {"shortName": "spt"}, None]) == [
+        "comedy", "thriller", "mystery"]
+    assert with_christmas(["comedy"], "Die Weihnachtsfeier") == ["comedy", "christmas"]
+    assert with_christmas(["comedy"], "Heat") == ["comedy"]
+
+    tmdb = TMDBBackend("key", country="DE")
+
+    def get(path, **params):
+        if path.startswith("/search"):
+            return {"results": [{"id": 1, "title": "Die Hard", "original_title": "Die Hard", "release_date": "1988-07-15"}]}
+        return {"title": "Die Hard", "genres": [{"id": 28}, {"id": 53}], "keywords": {"keywords": [{"name": "christmas"}]}}
+
+    tmdb._get = get
+    found = tmdb.lookup("Die Hard", 1988)
+    assert found.genres == ["thriller", "action", "christmas"]  # the keyword, not the title, says Christmas
+    assert Availability.from_dict(found.to_compact_dict()).genres == found.genres

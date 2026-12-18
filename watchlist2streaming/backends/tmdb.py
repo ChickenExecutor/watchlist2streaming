@@ -9,12 +9,20 @@ from __future__ import annotations
 
 import requests
 
-from ..models import Availability, Offer, dedupe_offers
+from ..models import Availability, Offer, dedupe_offers, genres_from_tmdb, with_christmas
 from .base import Candidate, new_session, pick_best, request_with_retry
 
 API = "https://api.themoviedb.org/3"
 IMAGES = "https://image.tmdb.org/t/p"
 TMDB_TYPES = ("flatrate", "free", "ads", "rent", "buy")
+
+
+def _genres(details: dict) -> list[str]:
+    """Our genre keys of a TMDB film or series; "christmas" from TMDB's keywords (or a Christmas title)."""
+    keywords = details.get("keywords") or {}
+    names = [k.get("name", "") for k in (keywords.get("keywords") or keywords.get("results") or [])]
+    christmas = any("christmas" in n.lower() for n in names)
+    return with_christmas(genres_from_tmdb(details.get("genres")), details.get("title") or details.get("name"), christmas)
 
 
 def _year(date_str: str | None) -> int | None:
@@ -26,6 +34,7 @@ def _year(date_str: str | None) -> int | None:
 
 class TMDBBackend:
     id = "tmdb"
+    cache_id = "tmdb.2"  # .2: results carry genres
 
     def __init__(
         self,
@@ -86,7 +95,7 @@ class TMDBBackend:
         details = self._get(
             f"/movie/{movie['id']}",
             language=self.language,
-            append_to_response="watch/providers",
+            append_to_response="watch/providers,keywords",
         )
         providers = details.get("watch/providers") or {}
         region = (providers.get("results") or {}).get(self.country) or {}
@@ -113,6 +122,7 @@ class TMDBBackend:
             offers=dedupe_offers(offers),
             ref=str(movie["id"]),
             runtime=details.get("runtime") or None,
+            genres=_genres(details),
         )
 
     def search_titles(self, title: str) -> list[Availability]:

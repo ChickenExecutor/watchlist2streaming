@@ -20,6 +20,7 @@ def fill(primary: Availability, other: Availability) -> Availability:
         runtime=primary.runtime or other.runtime,
         year=primary.year or other.year,
         title=primary.title or other.title,
+        genres=primary.genres or other.genres,
     )
 
 
@@ -56,7 +57,7 @@ class FallbackBackend:
             if second is None or not second.found:
                 raise
             return replace(second, ref=None)  # its id is TMDB's: no use for the primary's localize
-        if result.found and result.poster and result.runtime:
+        if result.found and result.poster and result.runtime and result.genres:
             return result
         second = self._second(title, year)
         if second is None or not second.found:

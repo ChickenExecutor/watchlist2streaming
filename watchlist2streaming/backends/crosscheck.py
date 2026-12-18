@@ -32,7 +32,8 @@ def merge(primary: Availability, other: Availability) -> Availability:
         else:  # confirmed: JustWatch also knows the languages (and the service's own page)
             offers.append(replace(o, audio=match.audio, subtitles=match.subtitles, url=match.url or o.url))
     offers += [replace(o, check=JW_ONLY) for o in other.offers if _same(o) not in mine]
-    return replace(primary, offers=dedupe_offers(offers), runtime=primary.runtime or other.runtime)
+    return replace(primary, offers=dedupe_offers(offers), runtime=primary.runtime or other.runtime,
+                   genres=primary.genres or other.genres)
 
 
 class CrossCheckBackend:

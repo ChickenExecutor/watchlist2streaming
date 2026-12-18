@@ -4,6 +4,9 @@
 "use strict";
 
 const OFFER_TYPES = ["flatrate", "free", "ads", "rent", "buy"];
+const GENRES = ["drama", "comedy", "horror", "thriller", "action", "romance", "scifi", "fantasy", "crime", "mystery",
+  "animation", "documentary", "family", "history", "music", "christmas"];
+const GENRE_ICONS = { christmas: "🎄 " };
 const SHOW_MODES = ["matching", "all", "none"];
 const SORTS = ["added_desc", "added_asc", "title", "year", "rating"];
 const PAGE_SIZES = [12, 24, 48, 96, 0];
@@ -281,7 +284,7 @@ async function switchProfile() {
 }
 
 function defaultFilters() {
-  return { query: "", types: [...OFFER_TYPES], providers: [], audio: "", subsOnly: false, show: "matching", sort: "added_desc" };
+  return { query: "", types: [...OFFER_TYPES], providers: [], genres: [], audio: "", subsOnly: false, show: "matching", sort: "added_desc" };
 }
 
 async function openProfile(id) {
@@ -551,6 +554,7 @@ function filteredFilms() {
   for (const film of films()) {
     const a = film.availability;
     if (q && ![film.name, a?.title, String(film.year || "")].some((s) => fold(s).includes(q))) continue;
+    if (f.genres?.length && !(a?.genres || []).some((g) => f.genres.includes(g))) continue;  // any of the ticked genres
     const offers = (a?.offers || []).filter((o) => offerPasses(o, f, subs));
     if (f.show === "matching" && !offers.length) continue;
     if (f.show === "none" && offers.length) continue;
@@ -691,7 +695,7 @@ function allAudioLanguages() {
 
 function activeFilterCount() {
   const f = state.filters;
-  return (f.types.length !== OFFER_TYPES.length) + (f.providers.length > 0) + f.subsOnly + !!f.audio + (f.show !== "matching");
+  return (f.types.length !== OFFER_TYPES.length) + (f.providers.length > 0) + f.subsOnly + !!f.audio + !!f.genres?.length + (f.show !== "matching");
 }
 
 function update(change) {
@@ -699,6 +703,24 @@ function update(change) {
   state.page = 1;
   saveFilters();
   render();
+}
+
+/** Genres some film has (none: the data source gave no genres yet, so there is nothing to filter by). */
+function allGenres() {
+  const present = new Set();
+  for (const film of films()) for (const g of film.availability?.genres || []) present.add(g);
+  return GENRES.filter((g) => present.has(g));
+}
+
+function genreFilter(f, toggleIn) {
+  const genres = allGenres();
+  if (!genres.length) return null;
+  return h("div", {}, h("label", { class: "title" }, t("genres") + (f.genres?.length ? "" : ` (${t("any_genre")})`)),
+    h("div", { class: "chips" }, genres.map((g) =>
+      h("button", {
+        class: "chip-toggle" + (f.genres?.includes(g) ? " on" : ""),
+        onclick: () => update((x) => { x.genres = toggleIn(x.genres || [], g); }),
+      }, (GENRE_ICONS[g] || "") + t("genre_" + g)))));
 }
 
 function audioFilter(f) {
@@ -726,6 +748,7 @@ function filterPanel() {
           class: "chip-toggle" + (f.types.includes(type) ? " on" : ""),
           onclick: () => update((x) => { x.types = toggleIn(x.types, type); }),
         }, t("offer_" + type))))),
+    genreFilter(f, toggleIn),
     h("div", {}, h("label", { class: "title" }, t("services") + (f.providers.length ? "" : ` (${t("any_service")})`)),
       h("div", { class: "chips" }, allProviders().map((name) =>
         h("button", {
@@ -1004,6 +1027,7 @@ function filterSummary(f) {
   if (f.types && f.types.length < OFFER_TYPES.length) parts.push(f.types.map((x) => t("offer_" + x)).join(", "));
   if (f.subsOnly) parts.push(t("only_my_subscriptions"));
   if (f.audio) parts.push("🔊 " + languageNames([f.audio])[0]);
+  if (f.genres?.length) parts.push(f.genres.map((g) => t("genre_" + g)).join(", "));
   if (f.providers?.length) parts.push(f.providers.join(", "));
   if (f.query) parts.push(`"${f.query}"`);
   return parts.join(" · ");

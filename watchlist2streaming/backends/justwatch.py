@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import requests
 
-from ..models import Availability, Offer, dedupe_offers
+from ..models import Availability, Offer, dedupe_offers, genres_from_justwatch, with_christmas
 from .base import Candidate, new_session, pick_best, request_with_retry
 
 GRAPHQL_URL = "https://apis.justwatch.com/graphql"
@@ -55,6 +55,7 @@ query GetSearchTitles(
           runtime
           fullPath
           posterUrl(profile: S332, format: JPG)
+          %(content_extra)s
         }
         offers(country: $country, platform: WEB, filter: $offerFilter) {
           monetizationType
@@ -75,9 +76,23 @@ query GetSearchTitles(
 }
 """
 
-QUERY = QUERY_TEMPLATE % {"extra": ""}
-# audio and subtitle languages: asked for first; dropped for good if JustWatch refuses the fields
-QUERY_LANGUAGES = QUERY_TEMPLATE % {"extra": "audioLanguages subtitleLanguages"}
+# Optional fields JustWatch may not know (it is an undocumented API): asked for first, dropped for good
+# (until a restart) if refused. group -> (offer fields, content fields)
+OPTIONAL_FIELDS = {
+    "languages": ("audioLanguages subtitleLanguages", ""),
+    "genres": ("", "genres { shortName }"),
+}
+_BROKEN: set[str] = set()  # field groups JustWatch refused
+
+
+def build_query(groups) -> str:
+    return QUERY_TEMPLATE % {
+        "extra": " ".join(OPTIONAL_FIELDS[g][0] for g in groups),
+        "content_extra": " ".join(OPTIONAL_FIELDS[g][1] for g in groups),
+    }
+
+
+QUERY = build_query(())
 
 
 TITLE_QUERY = """
@@ -103,7 +118,7 @@ def _image(path: str | None) -> str | None:
 
 class JustWatchBackend:
     id = "justwatch"
-    cache_id = "justwatch.2"  # .2: offers carry audio and subtitle languages; older cached results do not
+    cache_id = "justwatch.3"  # .3: genres; .2: audio and subtitle languages. Older cached results lack them
 
     def __init__(
         self,
@@ -115,20 +130,24 @@ class JustWatchBackend:
         self.language = language
         self.session = session or new_session()
         self._kinds = ["MOVIE"]  # object types a search asks for
-        self._languages_broken = False  # set when JustWatch refuses the language fields
         self._localize_broken = False  # set when JustWatch refuses the title-only query
 
     def _query(self, title: str, language: str) -> dict:
-        if self._languages_broken:
-            return self._query_with(title, language, QUERY)
+        wanted = [g for g in OPTIONAL_FIELDS if g not in _BROKEN]
         try:
-            return self._query_with(title, language, QUERY_LANGUAGES)
+            return self._query_with(title, language, build_query(wanted))
         except (RuntimeError, requests.HTTPError) as exc:
-            # a schema error (GraphQL answers those with HTTP 400 or an "errors" list) or any other failure:
-            # the plain query tells which. If only that one works, the language fields are the problem.
+            if not wanted:
+                raise
+            # a schema error (GraphQL answers those with HTTP 400 or an "errors" list), or an outage.
+            # The plain query tells which; if it works, find the field group that is refused.
             data = self._query_with(title, language, QUERY)
-            self._languages_broken = True
-            log.warning("JustWatch refused the language fields (%s): no audio/subtitle languages", exc)
+            for group in wanted:
+                try:
+                    self._query_with(title, language, build_query([group]))
+                except (RuntimeError, requests.HTTPError):
+                    _BROKEN.add(group)
+                    log.warning("JustWatch refused the %s fields (%s): going without them", group, exc)
             return data
 
     def _query_with(self, title: str, language: str, query: str) -> dict:
@@ -210,6 +229,7 @@ class JustWatchBackend:
             )
 
         full_path = content.get("fullPath")
+        genres = genres_from_justwatch(content.get("genres"))
         return Availability(
             found=True,
             title=content.get("title"),
@@ -219,6 +239,7 @@ class JustWatchBackend:
             offers=dedupe_offers(offers),
             ref=node.get("id"),
             runtime=content.get("runtime") or None,
+            genres=with_christmas(genres, content.get("title")),
         )
 
     def localize(self, ref: str) -> dict:

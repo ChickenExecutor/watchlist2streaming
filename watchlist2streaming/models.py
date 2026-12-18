@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 
@@ -54,7 +55,7 @@ class Offer:
 
 
 _OFFER_FIELDS = ("provider", "type", "price", "currency", "url", "logo", "quality", "audio", "subtitles", "check")
-_AVAILABILITY_FIELDS = ("title", "year", "poster", "link", "error", "ref", "runtime", "kind")
+_AVAILABILITY_FIELDS = ("title", "year", "poster", "link", "error", "ref", "runtime", "kind", "genres")
 
 
 @dataclass
@@ -71,6 +72,7 @@ class Availability:
     ref: str | None = None  # the data source's own id for the film, to fetch other languages
     runtime: int | None = None  # minutes, if the data source knows
     kind: str | None = None  # "movie" / "show" (only set by title searches)
+    genres: list[str] = field(default_factory=list)  # keys of GENRES
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -80,7 +82,7 @@ class Availability:
         data: dict = {"found": self.found}
         for name in _AVAILABILITY_FIELDS:
             value = getattr(self, name)
-            if value not in (None, ""):
+            if value not in (None, "", []):
                 data[name] = value
         data["offers"] = [
             {name: value for name in _OFFER_FIELDS if (value := getattr(o, name)) not in (None, [], "")}
@@ -118,6 +120,49 @@ def canonical_provider(name: str) -> str:
     """The one spelling of a service's name that is stored and compared ("Max" -> "HBO Max")."""
     name = name.strip()
     return _RENAMES.get(name.casefold(), name)
+
+
+# Genres the filter offers, in this order (keys; the page translates them)
+GENRES: tuple[str, ...] = (
+    "drama", "comedy", "horror", "thriller", "action", "romance", "scifi", "fantasy", "crime", "mystery",
+    "animation", "documentary", "family", "history", "music", "christmas",
+)
+
+# JustWatch's short genre names -> our keys (one of theirs may be two of ours)
+_JUSTWATCH_GENRES = {
+    "drm": ("drama",), "cmy": ("comedy",), "hrr": ("horror",), "trl": ("thriller", "mystery"),
+    "act": ("action",), "rma": ("romance",), "scf": ("scifi",), "fnt": ("fantasy",), "crm": ("crime",),
+    "ani": ("animation",), "doc": ("documentary",), "fml": ("family",), "hst": ("history",),
+    "war": ("history",), "msc": ("music",),
+}
+# TMDB's genre ids (films and series) -> our keys
+_TMDB_GENRES = {
+    18: ("drama",), 35: ("comedy",), 27: ("horror",), 53: ("thriller",), 28: ("action",), 12: ("action",),
+    10759: ("action",), 10749: ("romance",), 878: ("scifi",), 14: ("fantasy",), 10765: ("scifi", "fantasy"),
+    80: ("crime",), 9648: ("mystery",), 16: ("animation",), 99: ("documentary",), 10751: ("family",),
+    36: ("history",), 10752: ("history",), 10768: ("history",), 10402: ("music",),
+}
+_CHRISTMAS = re.compile(r"christmas|x-?mas|weihnacht|noël|navidad|natale\b|kerst(?:mis|film)|natal\b", re.I)
+
+
+def _ordered(keys) -> list[str]:
+    wanted = set(keys)
+    return [g for g in GENRES if g in wanted]
+
+
+def genres_from_justwatch(genres) -> list[str]:
+    return _ordered(k for g in genres or [] for k in _JUSTWATCH_GENRES.get((g or {}).get("shortName"), ()))
+
+
+def genres_from_tmdb(genres) -> list[str]:
+    return _ordered(k for g in genres or [] for k in _TMDB_GENRES.get((g or {}).get("id"), ()))
+
+
+def with_christmas(genres: list[str], title: str | None, christmas: bool = False) -> list[str]:
+    """`genres` plus "christmas" when the source says so, or the title has a Christmas word."""
+    if christmas or (title and _CHRISTMAS.search(title)):
+        return _ordered([*genres, "christmas"])
+    return genres
 
 
 # "Free" services that need a library card: for most people that is a membership, not free

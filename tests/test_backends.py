@@ -90,7 +90,7 @@ def test_tmdb_german_titles_but_english_search():
     result = TMDBBackend("k", language="de-DE", session=session).lookup("The Silence of the Lambs", 1991)
     assert result.title == "Das Schweigen der Lämmer"
     assert session.calls[0][2]["params"]["language"] == "en-US"  # search
-    assert session.calls[1][2]["params"]["append_to_response"] == "watch/providers"
+    assert session.calls[1][2]["params"]["append_to_response"] == "watch/providers,keywords"
 
 
 def test_tmdb_title_only_lookup():
